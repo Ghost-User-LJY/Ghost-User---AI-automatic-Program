@@ -1,0 +1,19 @@
+services:
+  api:
+    environment:
+      PICKWISE_SMTP_HOST: mailpit
+      PICKWISE_SMTP_PORT: "1025"
+      PICKWISE_SMTP_USERNAME: ""
+      PICKWISE_SMTP_PASSWORD: ""
+      PICKWISE_SMTP_AUTH: "false"
+      PICKWISE_SMTP_STARTTLS: "false"
+      PICKWISE_PASSWORD_RESET_FROM: qa@pickwise.test
+      PICKWISE_PUBLIC_URL: http://127.0.0.1:8080
+      PICKWISE_PRICE_REFRESH_ENABLED: "false"
+    depends_on:
+      mailpit:
+        condition: service_started
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:18025:8025"

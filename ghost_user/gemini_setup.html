@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ghost User · Gemini 설정</title>
+<link rel="stylesheet" href="/settings.css">
+<script src="/theme.js"></script>
+<style>main{max-width:680px}#result{min-height:24px}</style>
+</head>
+<body><header><div class="brand"><img class="brand-mark" src="/assets/assets/brand/ghost.png" alt="" width="28" height="28"><strong>Ghost User</strong></div><nav class="header-actions"><a href="/">테스트 결과 →</a><button type="button" id="themeToggle" class="icon" aria-label="테마 전환" title="테마 전환"></button></nav></header><main>
+  <h1>Gemini API 설정</h1>
+  <section><h2>연결 상태</h2><div class="key-summary"><p id="credentialSummary" role="status">설정 확인 중…</p><button id="testKey" class="secondary" type="button">API 연결 테스트</button></div><p id="result" role="status"></p></section>
+  <section><h2>API 키 관리</h2><p>키는 macOS Keychain에 저장되며 서버를 재시작해도 복원됩니다.</p>
+  <button type="button" id="edit" class="secondary" hidden>키 변경</button>
+  <form id="settings" autocomplete="off" hidden>
+    <label for="key">Gemini API 키</label>
+    <input id="key" type="password" required autocomplete="off" spellcheck="false" placeholder="API 키 붙여넣기">
+    <label for="model">모델 ID</label>
+    <input id="model" type="text" required spellcheck="false" value="gemini-3.5-flash-lite">
+    <button type="submit">API 키 저장</button>
+  </form>
+  <button type="button" id="forget" class="secondary" hidden>저장된 키 삭제</button>
+  <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio에서 API 키 발급</a></p></section>
+  <div class="footer"><a href="/setup.html">기기·앱 설정</a><a href="/">테스트 결과로 돌아가기</a></div>
+</main>
+<script>
+const form = document.getElementById('settings'), key = document.getElementById('key'), model = document.getElementById('model'), result = document.getElementById('result');
+const forget=document.getElementById('forget');
+const edit=document.getElementById('edit'), testKey=document.getElementById('testKey'), summary=document.getElementById('credentialSummary');
+function renderStatus(data){
+  model.value=data.model;
+  forget.hidden=!data.configured;
+  edit.hidden=!data.configured;
+  form.hidden=data.configured;
+  testKey.disabled=!data.configured;
+  summary.textContent=data.configured?`키 저장됨 · 연결 미확인 · ${data.model}`:'키 설정 필요';
+  summary.dataset.ok='false';
+  result.dataset.error=data.storage_error?'true':'false';
+  result.textContent=data.storage_error|| (data.persisted?'API 연결 테스트로 Gemini 응답을 확인하세요.':data.configured?'환경 변수로 키가 설정되어 있습니다.':'키를 입력해 주세요.');
+}
+fetch('/api/gemini').then(r=>r.json()).then(renderStatus).catch(error=>{form.hidden=false;result.dataset.error='true';result.textContent=ghostUserErrorMessage(error);});
+edit.onclick=()=>{form.hidden=false;edit.hidden=true;key.focus();};
+testKey.onclick=async()=>{testKey.disabled=true;result.dataset.error='false';result.textContent='연결 확인 중…';try{const response=await fetch('/api/gemini/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const data=await response.json();if(!response.ok)throw Error(data.error||'연결 실패');summary.textContent=`Gemini 연결됨 · ${data.model}`;summary.dataset.ok='true';result.textContent=`${data.model} 연결 성공`;result.dataset.ok='true';}catch(error){summary.dataset.ok='false';result.dataset.ok='false';result.dataset.error='true';result.textContent=ghostUserErrorMessage(error);}finally{testKey.disabled=false;}};
+form.addEventListener('submit', async event=>{
+  event.preventDefault();
+  const button=form.querySelector('button');button.disabled=true;result.textContent='설정 중…';result.dataset.error='false';
+  try{
+    const response=await fetch('/api/gemini',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:key.value.trim(),model:model.value.trim()})});
+    const data=await response.json();
+    if(!response.ok) throw Error(data.error||'API 키 설정 실패');
+    key.value='';renderStatus(data);result.textContent='API 키를 저장했습니다. 연결 테스트로 확인하세요.';
+  }catch(error){result.dataset.error='true';result.textContent=ghostUserErrorMessage(error);}
+  finally{button.disabled=false;}
+});
+forget.addEventListener('click',async()=>{
+  if(!confirm('Keychain에 저장한 Ghost User의 Gemini 키를 삭제할까요?')) return;
+  try{
+    const response=await fetch('/api/gemini/forget',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const data=await response.json();
+    if(!response.ok) throw Error(data.error||'삭제 실패');
+    renderStatus(data);
+  }catch(error){result.dataset.error='true';result.textContent=ghostUserErrorMessage(error);}
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+    "name": "Ghost User",
+    "short_name": "Ghost User",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#f4f4f5",
+    "theme_color": "#35383e",
+    "description": "Android 앱 AI 테스트 대시보드",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

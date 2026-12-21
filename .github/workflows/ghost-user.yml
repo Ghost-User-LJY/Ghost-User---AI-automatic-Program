@@ -1,0 +1,57 @@
+name: Ghost User Android QA
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Installed Android package (test app)
+        required: true
+        type: string
+      serial:
+        description: Connected emulator serial
+        default: emulator-5554
+        type: string
+      scenario:
+        description: Test scenario
+        type: choice
+        options: [general, search, detail, comparison, search_edge, form, accessibility, offline]
+        default: search
+      profile:
+        description: Temporary emulator environment
+        type: choice
+        options: [normal, compact, large_text, offline]
+        default: normal
+      max_steps:
+        description: Maximum actions
+        default: '10'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  android-qa:
+    # A trusted runner must have Android SDK and the target test APK already installed.
+    runs-on: [self-hosted, android]
+    timeout-minutes: 25
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      INPUT_PACKAGE: ${{ inputs.package }}
+      INPUT_SERIAL: ${{ inputs.serial }}
+      INPUT_SCENARIO: ${{ inputs.scenario }}
+      INPUT_PROFILE: ${{ inputs.profile }}
+      INPUT_MAX_STEPS: ${{ inputs.max_steps }}
+      RUN_OUTPUT: runs/ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run autonomous QA
+        shell: bash
+        run: |
+          python3 -m ghost_user.cli --serial "$INPUT_SERIAL" --package "$INPUT_PACKAGE" \
+            --scenario "$INPUT_SCENARIO" --profile "$INPUT_PROFILE" --max-steps "$INPUT_MAX_STEPS" \
+            --build-label "$GITHUB_SHA" --output "$RUN_OUTPUT" --fail-on confirmed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ghost-user-qa-${{ github.run_id }}
+          path: runs/ci-${{ github.run_id }}-${{ github.run_attempt }}/
+          retention-days: 7
