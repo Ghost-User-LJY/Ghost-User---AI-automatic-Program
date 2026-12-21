@@ -493,7 +493,9 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
         if let url = navigationAction.request.url {
             let path = url.path
             let query = url.query ?? ""
-            if path == "/api/export" || query.contains("download=1") {
+            // WKWebView cannot complete attachment downloads (ZIP, HTML report,
+            // screenshot). Hand them to the default browser instead.
+            if path == "/api/export" || path == "/api/report/html" || query.contains("download=1") {
                 NSWorkspace.shared.open(url)
                 decisionHandler(.cancel)
                 return

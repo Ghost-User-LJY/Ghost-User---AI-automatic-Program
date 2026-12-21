@@ -303,10 +303,14 @@ mixin _DashboardDialogs on _DashboardCore {
   Future<void> showDeviceSetupDialog() async {
     final p = GhostPalette.of(context);
     final packageController = TextEditingController(text: _package.text);
-    var selectedSerial = _selectedDevices.isNotEmpty
-        ? _selectedDevices.first
-        : (_devices.isNotEmpty ? _devices.first : '');
-    var packageVerified = false;
+    var selectedSerial = _selectedDevices.firstWhere(
+      _devices.contains,
+      orElse: () => _devices.isNotEmpty ? _devices.first : '',
+    );
+    var selectedMode = _mode;
+    var packageVerified =
+        selectedSerial.isNotEmpty &&
+        _verifiedPackages[selectedSerial] == packageController.text.trim();
     var busy = false;
     String? deviceStatus;
     var deviceError = false;
@@ -318,7 +322,8 @@ mixin _DashboardDialogs on _DashboardCore {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
           final deviceReady = selectedSerial.isNotEmpty;
-          final keyReady = _mode == 'local' || _gemini['configured'] == true;
+          final keyReady =
+              selectedMode == 'local' || _gemini['configured'] == true;
           return AlertDialog(
             title: Row(
               children: [
@@ -496,6 +501,7 @@ mixin _DashboardDialogs on _DashboardCore {
                                         _selectedDevices
                                           ..clear()
                                           ..add(selectedSerial);
+                                        _verifiedPackages[selectedSerial] = pkg;
                                       });
                                     }
                                   } catch (error) {
@@ -542,6 +548,7 @@ mixin _DashboardDialogs on _DashboardCore {
                                       _selectedDevices
                                         ..clear()
                                         ..add(selectedSerial);
+                                      _verifiedPackages[selectedSerial] = pkg;
                                     });
                                     setDialogState(() {
                                       packageVerified = true;
@@ -578,6 +585,63 @@ mixin _DashboardDialogs on _DashboardCore {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 20),
+                    const Text(
+                      '탐색 방식',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(
+                          value: 'local',
+                          label: Text('규칙 기반 탐색'),
+                          icon: Icon(Icons.touch_app_outlined, size: 17),
+                        ),
+                        ButtonSegment(
+                          value: 'gemini',
+                          label: Text('Gemini AI'),
+                          icon: Icon(Icons.auto_awesome_outlined, size: 17),
+                        ),
+                      ],
+                      selected: {selectedMode},
+                      onSelectionChanged: busy
+                          ? null
+                          : (value) => setDialogState(
+                              () => selectedMode = value.first,
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                    modeCapability(
+                      'local',
+                      '규칙 기반 탐색',
+                      selected: selectedMode == 'local',
+                    ),
+                    modeCapability(
+                      'gemini',
+                      'Gemini AI',
+                      selected: selectedMode == 'gemini',
+                    ),
+                    if (selectedMode == 'gemini' &&
+                        _gemini['configured'] != true)
+                      Text(
+                        'Gemini API 키가 필요합니다. Gemini 설정에서 키를 저장하세요.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: p.confirmedDefect,
+                        ),
+                      ),
+                    if (!deviceReady || !packageVerified || !keyReady) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        !deviceReady
+                            ? '에뮬레이터를 연결하고 선택하세요.'
+                            : !packageVerified
+                            ? '패키지 설치를 확인하면 설정을 적용할 수 있습니다.'
+                            : 'Gemini API 키를 설정하거나 규칙 기반 탐색을 선택하세요.',
+                        style: TextStyle(fontSize: 13, color: p.muted),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -591,18 +655,25 @@ mixin _DashboardDialogs on _DashboardCore {
                 child: const Text('Gemini 설정'),
               ),
               FilledButton(
-                onPressed: () {
-                  final pkg = packageController.text.trim();
-                  if (pkg.isNotEmpty) _package.text = pkg;
-                  if (selectedSerial.isNotEmpty) {
-                    setState(() {
-                      _selectedDevices
-                        ..clear()
-                        ..add(selectedSerial);
-                    });
-                  }
-                  Navigator.pop(context);
-                },
+                onPressed:
+                    busy ||
+                        selectedSerial.isEmpty ||
+                        !packageVerified ||
+                        !keyReady
+                    ? null
+                    : () {
+                        final pkg = packageController.text.trim();
+                        setState(() {
+                          _package.text = pkg;
+                          _mode = selectedMode;
+                          _modeChosen = true;
+                          _selectedDevices
+                            ..clear()
+                            ..add(selectedSerial);
+                          _verifiedPackages[selectedSerial] = pkg;
+                        });
+                        Navigator.pop(context);
+                      },
                 child: const Text('적용하고 닫기'),
               ),
             ],

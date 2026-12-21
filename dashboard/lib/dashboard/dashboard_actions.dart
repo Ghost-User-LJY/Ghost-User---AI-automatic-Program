@@ -10,6 +10,9 @@ mixin _DashboardActions on _DashboardCore {
       setState(() {
         _devices = List<String>.from(response['devices'] as List);
         _selectedDevices.removeWhere((id) => !_devices.contains(id));
+        _verifiedPackages.removeWhere(
+          (serial, _) => !_devices.contains(serial),
+        );
         if (_selectedDevices.isEmpty && _devices.isNotEmpty) {
           _selectedDevices.add(_devices.first);
         }
@@ -25,6 +28,23 @@ mixin _DashboardActions on _DashboardCore {
         );
       }
       return false;
+    }
+  }
+
+  @override
+  Future<void> _verifySetupPackage(String serial, String package) async {
+    try {
+      final data = await request(
+        '/api/package?serial=${Uri.encodeQueryComponent(serial)}&package=${Uri.encodeQueryComponent(package)}',
+      );
+      if (!mounted || data['installed'] != true) return;
+      setState(() {
+        if (_packageName == package && _selectedDevices.contains(serial)) {
+          _verifiedPackages[serial] = package;
+        }
+      });
+    } catch (_) {
+      // The setup dialog checks the package again before the test starts.
     }
   }
 
@@ -52,8 +72,8 @@ mixin _DashboardActions on _DashboardCore {
         }
         if (!_hydrated && current['config'] is Map) {
           final saved = Map<String, dynamic>.from(current['config'] as Map);
-          if (_package.text == 'dev.ghostuser.ghost_user') {
-            _package.text = saved['package']?.toString() ?? _package.text;
+          if (_package.text.trim().isEmpty) {
+            _package.text = saved['package']?.toString() ?? '';
           }
           _hydrated = true;
         }
@@ -75,13 +95,17 @@ mixin _DashboardActions on _DashboardCore {
           _geminiVerified = null;
           _geminiStatusMessage = null;
         }
+        if (!_modeChosen &&
+            nextGemini['configured'] != true &&
+            _mode == 'gemini') {
+          _mode = 'local';
+        }
         _gemini = nextGemini;
         _connected = true;
         _connectionError = null;
         if (!_promptedOnboarding &&
-            _devices.isEmpty &&
-            _gemini['configured'] != true &&
-            _runs.isEmpty) {
+            _runs.isEmpty &&
+            _package.text.trim().isEmpty) {
           _promptedOnboarding = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) showDeviceSetupDialog();
@@ -115,9 +139,24 @@ mixin _DashboardActions on _DashboardCore {
   @override
   Future<void> start() async {
     final max = int.tryParse(_steps.text);
+    final package = _packageName;
     if (_selectedDevices.isEmpty || max == null || max < 1 || max > 100) {
       setState(() {
         _error = '에뮬레이터와 행동 횟수를 확인하세요.';
+        _retryAction = null;
+      });
+      return;
+    }
+    if (package.isEmpty) {
+      setState(() {
+        _error = '테스트할 앱 패키지를 입력하세요.';
+        _retryAction = null;
+      });
+      return;
+    }
+    if (!_packageVerified) {
+      setState(() {
+        _error = '기기·앱 설정에서 앱 설치를 확인한 뒤 테스트를 실행하세요.';
         _retryAction = null;
       });
       return;
@@ -130,11 +169,22 @@ mixin _DashboardActions on _DashboardCore {
       _retryAction = null;
     });
     try {
+      for (final serial in _selectedDevices) {
+        final check = await request(
+          '/api/package?serial=${Uri.encodeQueryComponent(serial)}&package=${Uri.encodeQueryComponent(package)}',
+        );
+        if (check['installed'] != true) {
+          if (mounted) {
+            setState(() => _verifiedPackages.remove(serial));
+          }
+          throw const ApiException('선택한 기기에 앱이 설치되어 있지 않습니다.');
+        }
+      }
       final configs = [
         for (final serial in _selectedDevices)
           {
             'serial': serial,
-            'package': _package.text.trim(),
+            'package': package,
             'mode': _mode,
             'persona': _persona,
             'scenario': _scenario,

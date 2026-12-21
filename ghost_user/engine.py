@@ -26,32 +26,104 @@ PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 SERIAL = re.compile(r"emulator-\d+")
 PERSONAS = {"curious", "impatient", "beginner"}
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-SCENARIOS = {
-    "custom": "Follow the supplied custom test goal, within the authorized action choices.",
-    "general": "Explore unfamiliar functional paths and verify their visible outcomes.",
-    "search": "Search and filter test: (1) navigate to the catalog if needed; (2) enter Sony and verify exact query and matching results; (3) replace it with zzzzghostuser and verify exact query and no results; (4) clear the query and verify results return; (5) select the first non-All category filter (커널형 on PickWise) and verify the result count. Prioritize the available search actions and filter; do not visit comparison or details. Stop after these checks are observed.",
-    "detail": "Open a product or item detail. Scroll and inspect layout, headings, image, prices, and controls. Check navigation and return to the list; do not follow external websites.",
-    "comparison": "Explore comparison selection and removal, maximum selection limits, and the resulting comparison table. Verify that selected items and displayed results match; a clear maximum-limit message is correct behavior.",
-    "search_edge": "Test the offered synthetic short, long, and numeric search queries, clear the field, and check empty and populated result states.",
-    "form": "Inspect a test form for required fields, validation and keyboard layout. Test only local sandbox inputs or empty validation; do not submit real accounts or messages.",
-    "accessibility": "Inspect readable controls, text clipping, contrast, scrolling, and navigation at the configured display and text size.",
-    "offline": "Inspect how catalog/detail views respond to missing network: loading, cached content, visible error, retry control and safe navigation.",
+SEARCH_PROBES = ("ghostuser", "ghostuser-no-match", "")
+EDGE_PROBES = ("a", "GhostUserLongSearch123456789012345678901234567890", "123456789", "")
+SEARCH_INPUTS = tuple(dict.fromkeys((*SEARCH_PROBES, *EDGE_PROBES)))
+SEARCH_HINT_PATTERN = re.compile(r"search|검색|찾|query|keyword|lookup|filter|필터", re.IGNORECASE)
+SEARCH_CLEAR_PATTERN = re.compile(r"검색어\s*지우기|검색어\s*삭제|검색\s*지우기|clear\s+(?:search|query)", re.IGNORECASE)
+EMPTY_RESULT_PATTERN = re.compile(
+    r"(?:검색\s*)?결과(?:가|는)?\s*(?:없|0\b)|일치하는\s+.*없|찾을\s+수\s+없|"
+    r"no\s+results?|nothing\s+found|0\s*(?:results?|items?|개|건)",
+    re.IGNORECASE,
+)
 
+
+@dataclass(frozen=True)
+class Scenario:
+    label: str
+    description: str
+    instruction: str
+    checkpoints: dict[str, str]
+    search_probes: tuple[str, ...] = ()
+    auto_search_checks: bool = False
+
+
+SCENARIOS = {
+    "custom": Scenario(
+        "사용자 지정 시나리오",
+        "입력한 목표를 Gemini가 따라가며 화면을 확인합니다.",
+        "Follow the supplied custom test goal, within the authorized action choices.",
+        {"goal": "사용자 지정 목표 확인"},
+        SEARCH_PROBES,
+    ),
+    "general": Scenario(
+        "일반 탐색",
+        "정해진 시나리오 없이 새 화면과 레이아웃을 탐색합니다.",
+        "Explore unfamiliar functional paths and verify their visible outcomes.",
+        {"navigation": "새 화면 이동", "layout": "레이아웃 검토"},
+    ),
+    "search": Scenario(
+        "검색 · 필터",
+        "검색어 입력 반영, 결과·빈 상태, 초기화, 필터 선택을 확인합니다.",
+        "Search and filter test for any app: (1) open a screen with a search field if needed; "
+        "(2) enter the offered synthetic queries and verify the exact query appears in the field; "
+        "(3) observe whether results, an empty state, or an error appears; do not assume which "
+        "result state is correct; (4) clear the query and verify the field resets; (5) select a "
+        "filter or category control if offered and check its selected state and visible results. "
+        "Stay on local app screens; do not open external links.",
+        {"input": "검색어 입력 반영", "results": "검색 결과·빈 상태 확인", "clear": "검색 초기화", "filter": "필터 선택 상태 확인"},
+        SEARCH_PROBES,
+        True,
+    ),
+    "detail": Scenario(
+        "상세 화면",
+        "항목 상세 화면을 열고 스크롤·구성·뒤로가기를 확인합니다.",
+        "Open a detail screen for an item or content. Scroll and inspect layout, headings, images, "
+        "key information, and controls. Check navigation and return to the previous screen; "
+        "do not follow external websites.",
+        {"open": "상세 열기", "scroll": "스크롤", "back": "이전 화면 복귀"},
+    ),
+    "comparison": Scenario(
+        "비교 · 제한",
+        "비교 선택·해제, 최대 선택 제한, 비교 결과를 확인합니다.",
+        "Explore comparison or selection flows: add and remove items, check maximum selection "
+        "limits, and inspect the resulting comparison view. Verify that selected items and "
+        "displayed results match; a clear maximum-limit message is correct behavior.",
+        {"select": "비교 선택", "limit": "최대 선택 제한", "table": "비교 결과 확인", "remove": "비교 제거"},
+    ),
+    "search_edge": Scenario(
+        "검색 경계 입력",
+        "짧은 검색어, 긴 검색어, 숫자 검색어와 초기화를 확인합니다.",
+        "Test the offered synthetic short, long, and numeric search queries, verify that the exact "
+        "query appears in the field, clear the field, and observe empty and populated result states. "
+        "Do not assume that data exists.",
+        {"short": "짧은 검색어 입력", "long": "긴 검색어 입력", "numeric": "숫자 검색어 입력", "clear": "검색 초기화"},
+        EDGE_PROBES,
+        True,
+    ),
+    "form": Scenario(
+        "폼 · 입력 검증",
+        "필수 입력, 입력 검증, 키보드·레이아웃을 확인합니다.",
+        "Inspect a test form for required fields, validation and keyboard layout. Test only local "
+        "sandbox inputs or empty validation; do not submit real accounts or messages.",
+        {"form": "폼 화면", "validation": "입력 검증", "layout": "키보드·레이아웃"},
+    ),
+    "accessibility": Scenario(
+        "접근성 · 레이아웃",
+        "글자 크기, 잘림, 대비, 스크롤, 화면 이동을 확인합니다.",
+        "Inspect readable controls, text clipping, contrast, scrolling, and navigation at the "
+        "configured display and text size.",
+        {"layout": "글자·컨트롤", "scroll": "스크롤", "navigation": "화면 이동"},
+    ),
+    "offline": Scenario(
+        "오프라인 동작",
+        "네트워크가 없을 때의 로딩·캐시·오류·재시도를 확인합니다.",
+        "Inspect how the app responds to missing network: loading, cached content, visible error, "
+        "retry control and safe navigation.",
+        {"state": "오프라인 상태", "feedback": "오류·캐시 피드백", "navigation": "안전한 이동"},
+    ),
 }
-SEARCH_TERMS = ("Sony", "zzzzghostuser", "")
-EDGE_TERMS = ("a", "GhostUserLongSearch123456789012345678901234567890", "123456789", "")
 PROFILES = {"normal", "compact", "large_text", "offline"}
-CHECKPOINTS = {
-    "custom": {"goal": "사용자 지정 목표 확인"},
-    "general": {"navigation": "새 화면 이동", "layout": "레이아웃 검토"},
-    "search": {"known": "Sony 검색", "empty": "빈 결과", "clear": "검색 초기화", "filter": "커널형·카테고리 필터"},
-    "detail": {"open": "상세 열기", "scroll": "스크롤", "back": "이전 화면 복귀"},
-    "comparison": {"select": "비교 선택", "limit": "최대 선택 제한", "table": "비교 표 확인", "remove": "비교 제거"},
-    "search_edge": {"short": "짧은 검색어", "long": "긴 검색어", "numeric": "숫자 검색어", "clear": "검색 초기화"},
-    "form": {"form": "폼 화면", "validation": "입력 검증", "layout": "키보드·레이아웃"},
-    "accessibility": {"layout": "글자·컨트롤", "scroll": "스크롤", "navigation": "화면 이동"},
-    "offline": {"state": "오프라인 상태", "feedback": "오류·캐시 피드백", "navigation": "안전한 이동"},
-}
 
 
 
@@ -200,7 +272,7 @@ class Config:
 
 def checkpoints_for(config):
     if config.scenario != "custom":
-        return CHECKPOINTS[config.scenario]
+        return dict(SCENARIOS[config.scenario].checkpoints)
     return {f"goal_{index}": line.strip() for index, line in enumerate(config.goal.splitlines(), 1) if line.strip()}
 
 
@@ -213,9 +285,8 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
     fingerprints = []
     seen = set()
     search_context = any(
-        node.attrib.get("package") == package and re.search(
-            r"검색어 지우기|검색어 삭제|clear search",
-            (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")), re.IGNORECASE)
+        node.attrib.get("package") == package and SEARCH_CLEAR_PATTERN.search(
+            node.attrib.get("text", "") + " " + node.attrib.get("content-desc", ""))
         for node in root.iter("node")
     )
     texts = []
@@ -228,10 +299,10 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
         editable = "EditText" in attrs.get("class", "")
         search_description = " ".join(attrs.get(key, "") for key in ("hint", "text", "content-desc", "resource-id"))
         search = editable and attrs.get("password") != "true" and bool(
-            re.search(r"search|검색|모델명|브랜드명|브랜드로 찾기", search_description, re.IGNORECASE)
-            or (bool(attrs.get("text")) and attrs.get("text") in SEARCH_TERMS + EDGE_TERMS)
+            SEARCH_HINT_PATTERN.search(search_description)
+            or (bool(attrs.get("text")) and attrs.get("text") in SEARCH_INPUTS)
             or (search_context and bool(attrs.get("text")) and any(
-                term.startswith(attrs["text"]) for term in SEARCH_TERMS + EDGE_TERMS if term)))
+                term.startswith(attrs["text"]) for term in SEARCH_INPUTS if term)))
         private = attrs.get("password") == "true" or (editable and not search)
         sensitive = private or any(redact_text(attrs.get(key, "")) != attrs.get(key, "")
                                    for key in ("text", "content-desc", "hint"))
@@ -344,10 +415,10 @@ class Android:
             end_y = min(screen.height - 1, element.y + offset) if action.kind == "scroll_up" else max(0, element.y - offset)
             self.call("shell", "input", "swipe", str(element.x), str(element.y),
                       str(element.x), str(end_y), "400")
-        elif action.kind == "search" and element.kind == "search" and action.text in SEARCH_TERMS + EDGE_TERMS:
+        elif action.kind == "search" and element.kind == "search" and action.text in SEARCH_INPUTS:
             clear = next((item for item in screen.elements if item.kind == "tap"
-                          and item.label.strip() in {"검색어 지우기", "검색어 삭제", "Clear search"}), None)
-            if clear is not None and element.label in SEARCH_TERMS + EDGE_TERMS and element.label:
+                          and SEARCH_CLEAR_PATTERN.search(item.label)), None)
+            if clear is not None and element.label in SEARCH_INPUTS and element.label:
                 self.call("shell", "input", "tap", str(clear.x), str(clear.y))
                 if not action.text:
                     return
@@ -357,7 +428,7 @@ class Android:
             time.sleep(0.35)
             # Flutter text fields may ignore an injected Ctrl+A. Move to the end
             # and delete the visible field contents before typing the next query.
-            if clear is None and not re.search(r"search|검색|모델명|브랜드명|브랜드로 찾기", element.label, re.IGNORECASE):
+            if clear is None and not SEARCH_HINT_PATTERN.search(element.label):
                 self.call("shell", "input", "keyevent", "123")
                 self.call("shell", "input", "keyevent", *("67" for _ in element.label))
             if len(action.text) > 24:
@@ -394,10 +465,9 @@ def permitted_actions(screen: Screen, persona: str, scenario: str = "general") -
                item.id, item.label)
         for item in screen.elements if item.kind != "search"
     ]
-    if scenario in {"search", "search_edge", "custom"}:
-        terms = EDGE_TERMS if scenario == "search_edge" else SEARCH_TERMS
-        actions.extend(Action("search", item.id, item.label, text=term)
-                       for item in screen.elements if item.kind == "search" for term in terms)
+    probes = SCENARIOS.get(scenario, SCENARIOS["general"]).search_probes
+    actions.extend(Action("search", item.id, item.label, text=term)
+                   for item in screen.elements if item.kind == "search" for term in probes)
     return actions
 
 
@@ -421,54 +491,66 @@ def choose_local(screen: Screen, persona: str, attempted: set[tuple]) -> Action:
     return Action("stop", reason="현재 경로에서 새로운 행동을 찾지 못했습니다.")
 
 
-def catalog_count(screen):
-    for text in screen.texts:
-        match = re.search(r"(\d+)\s*개\s*(?:이어폰|상품|제품)\s*후보", text)
-        if match:
-            return int(match[1])
-    return None
+def search_field_label(screen: Screen) -> str | None:
+    return next((element.label for element in screen.elements if element.kind == "search"), None)
+
+
+def is_search_field_label(label: str) -> bool:
+    return bool(SEARCH_HINT_PATTERN.search(label))
+
+
+def empty_result_visible(screen: Screen) -> bool:
+    return any(EMPTY_RESULT_PATTERN.search(text) for text in screen.texts)
+
+
+def result_state(screen: Screen) -> tuple:
+    field = search_field_label(screen)
+    return (tuple(text for text in screen.texts if text != field),
+            tuple(element.label for element in screen.elements if element.kind != "search"))
 
 
 def search_checks(screen: Screen, previous: Screen | None, history: list[dict], scenario="search") -> set[str]:
     if not history or previous is None:
         return set()
     last = history[-1]
-    query = next((element.label for element in screen.elements if element.kind == "search"), None)
-    count = catalog_count(screen)
+    field = search_field_label(screen)
     target = (last.get("target") or {}).get("label", "")
-    if count is None:
+    if field is None:
         return set()
+    checks = set()
     if last.get("kind") == "search":
+        term = last.get("text", "")
         if scenario == "search_edge":
-            for key, term in zip(("short", "long", "numeric"), EDGE_TERMS[:3]):
-                if last.get("text") == term and query == term:
-                    return {key}
-        if last.get("text") == "Sony" and query == "Sony" and count > 0:
-            return {"known"}
-        if last.get("text") == "zzzzghostuser" and query == "zzzzghostuser" and count == 0:
-            return {"empty"}
-    if ((last.get("kind") == "search" and not last.get("text")) or "검색어 지우기" in target):
-        if count > 0 and query is not None and re.search(r"검색|모델명|브랜드", query):
-            return {"clear"}
-    if scenario == "search" and last.get("kind") == "tap" and target and target != "전체" and (
-            target in screen.selected_labels or (
-                "커널형" in target and catalog_count(previous) != count and count > 0)):
-        return {"filter"}
-    return set()
+            for key, probe in zip(("short", "long", "numeric"), EDGE_PROBES[:3]):
+                if term == probe and field == probe:
+                    checks.add(key)
+        elif term:
+            if field == term:
+                checks.add("input")
+                if result_state(screen) != result_state(previous) or empty_result_visible(screen):
+                    checks.add("results")
+        elif is_search_field_label(field):
+            checks.add("clear")
+    if last.get("kind") == "tap" and SEARCH_CLEAR_PATTERN.search(target) and is_search_field_label(field):
+        checks.add("clear")
+    if (scenario == "search" and last.get("kind") == "tap" and target
+            and target in screen.selected_labels and target not in previous.selected_labels):
+        checks.add("filter")
+    return checks
 
 
 def search_input_matches(screen: Screen, history: list[dict]) -> bool:
     if not history or history[-1].get("kind") != "search":
         return True
     term = history[-1].get("text", "")
-    field = next((element.label for element in screen.elements if element.kind == "search"), None)
+    field = search_field_label(screen)
     if term:
         return field == term
-    return field is not None and bool(re.search(r"검색|모델명|브랜드|search", field, re.IGNORECASE))
+    return field is not None and is_search_field_label(field)
 
 
 def verify_search_input(android, screen, history, config, stop, publish, directory, number):
-    if config.scenario not in {"search", "search_edge"} or search_input_matches(screen, history):
+    if not SCENARIOS[config.scenario].search_probes or search_input_matches(screen, history):
         return screen, True
     field = next((element for element in screen.elements if element.kind == "search"), None)
     if field is None or stop.is_set():
@@ -495,7 +577,7 @@ def contradicts_search_check(observation: Observation, step_checks: set[str]) ->
     words = observation.title + " " + observation.actual
     if "clear" in step_checks and re.search(r"검색|search", words, re.IGNORECASE):
         return bool(re.search(r"초기화|지우|삭제|남아|clear", words, re.IGNORECASE))
-    if step_checks & {"known", "short", "long", "numeric"}:
+    if step_checks & {"input", "short", "long", "numeric"}:
         return bool(re.search(r"입력 미적용|입력되지|입력.*누락|검색창.*비어|반영되지|일부만 입력", words))
     return False
 
@@ -548,16 +630,17 @@ def choose_gemini(screen: Screen, config: Config, attempted: set[tuple], history
         "Report suspected defects only with concrete visible evidence: overlapping controls, "
         "clipped essential text, missing or inaccessible controls, visible errors, or a "
         "clear functional contradiction. Intentional ellipsis, horizontal carousels, "
-        "loading states, missing optional product data, normal empty results, and clear "
+        "loading states, missing optional content, normal empty results, and clear "
         "limit warnings are not defects by themselves. An unchanged screen may be correct; "
         "never assume an action succeeded or failed without evidence. For search actions, "
-        "verify the exact typed query as well as the results. A different query due to "
+        "verify the exact typed query and the visible result or empty state; do not assume "
+        "that matching data exists. A different query due to "
         "automation input is an inconclusive test, not evidence of an app defect. Use an empty observations "
         "array if evidence is insufficient and explain the actual observed result. "
         "Choose one zero-based action index or -1 to stop, and state what should visibly "
         "happen after it. Never enter credentials, send messages, make real purchases, "
         "change accounts, delete user data, or follow external websites. Test local search, "
-        "filters, navigation, and comparison selection in the authorized test scope. "
+        "filters, navigation, and selection flows in the authorized test scope. "
         "Only clearly labeled sandbox mock orders may be tested. Prefer functional actions "
         "and new paths over navigation away. Do not stop early while an untested scenario goal "
         "has a relevant available action. An empty search text clears the search field. "
@@ -568,7 +651,7 @@ def choose_gemini(screen: Screen, config: Config, attempted: set[tuple], history
         "When reviewing a replay, specifically evaluate whether reference_findings behavior reappears. "
         "For audit-only, always choose -1.\n"
         + json.dumps({
-            "scenario": SCENARIOS[config.scenario], "custom_goal": config.goal if config.scenario == "custom" else None,
+            "scenario": SCENARIOS[config.scenario].instruction, "custom_goal": config.goal if config.scenario == "custom" else None,
             "persona": config.persona,
             "checkpoints": checkpoints_for(config), "environment": config.profile,
             "audit_only": audit_only, "last_action": history[-1] if history else None,
@@ -723,7 +806,7 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
                 break
             action = decision.action
             step_checks = set()
-            if config.scenario in {"search", "search_edge"}:
+            if SCENARIOS[config.scenario].auto_search_checks:
                 step_checks = search_checks(screen, previous, history, config.scenario)
                 completed_checks.update(step_checks)
             else:

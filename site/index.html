@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghost User — Android 앱을 대신 탐색하는 테스트 도구</title>
+  <meta name="description" content="Ghost User는 Android 에뮬레이터에서 화면을 탐색하고 행동을 기록해, 충돌과 UI 이상 후보를 증거와 함께 모아주는 macOS 앱입니다.">
+  <meta name="theme-color" content="#121316">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top">
+        <img class="brand-mark" src="./assets/ghost.png" width="24" height="24" alt="">
+        <span>Ghost User</span>
+      </a>
+      <nav class="site-nav" aria-label="주요 메뉴">
+        <a href="#how">사용법</a>
+        <a href="#download">다운로드</a>
+        <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-copy">
+          <h1 id="hero-title">
+            <span class="hero-name">Ghost User</span>
+            <span class="hero-line">앱을 대신 눌러보고,<br>결함의 증거를 남깁니다.</span>
+          </h1>
+          <p class="hero-lead">Android 에뮬레이터에서 화면을 탐색하고 행동을 기록해, 충돌과 UI 이상 후보를 증거와 함께 모아주는 테스트 도구입니다.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/releases" target="_blank" rel="noopener">macOS용 다운로드</a>
+            <a class="button button-quiet" href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program" target="_blank" rel="noopener">GitHub에서 보기</a>
+          </div>
+          <p class="hero-note">Apple Silicon Mac용 DMG</p>
+        </div>
+        <img class="shot" src="./assets/dashboard-preview.png" width="1314" height="651" alt="Ghost User 대시보드 예시 화면. 완료된 테스트, 확인된 결함 1개, 의심 결함 2개, 실행 화면과 탐색 기록이 표시됩니다.">
+      </div>
+    </section>
+
+    <section class="how" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-heading">
+          <h2 id="how-title">세 단계면 충분합니다.</h2>
+          <p>에뮬레이터와 테스트 앱만 준비하면 바로 시작할 수 있습니다.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <span class="step-number" aria-hidden="true">01</span>
+            <h3>에뮬레이터와 앱을 준비합니다</h3>
+            <p>Android 에뮬레이터를 실행하고 테스트할 앱을 설치합니다.</p>
+          </li>
+          <li>
+            <span class="step-number" aria-hidden="true">02</span>
+            <h3>테스트를 실행합니다</h3>
+            <p>대시보드에서 기기와 테스트할 앱을 고르고 규칙 기반 탐색이나 Gemini 탐색을 시작합니다.</p>
+          </li>
+          <li>
+            <span class="step-number" aria-hidden="true">03</span>
+            <h3>증거를 확인합니다</h3>
+            <p>화면과 행동 기록, 확인된 충돌과 의심 결함을 살펴보고 보고서를 저장합니다.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="download-title">
+      <div class="wrap download-inner">
+        <div>
+          <h2 id="download-title">macOS에서 시작하세요.</h2>
+          <p class="download-copy">GitHub Releases에서 최신 DMG를 내려받을 수 있습니다. Android 에뮬레이터와 테스트 앱은 별도로 준비합니다.</p>
+        </div>
+        <div class="download-action">
+          <a class="button button-dark" href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/releases" target="_blank" rel="noopener">최신 버전 다운로드</a>
+          <p class="download-note">Apple Silicon Mac용</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="limits" id="limits" aria-labelledby="limits-title">
+      <div class="wrap limits-inner">
+        <div class="section-heading">
+          <h2 id="limits-title">안전하게 사용하세요.</h2>
+          <p>Ghost User는 테스트를 돕는 도구이며, 결과를 대신 판단하지 않습니다.</p>
+        </div>
+        <ul class="limit-list">
+          <li>테스트용 앱과 Android 에뮬레이터에서만 사용하세요. 실제 계정이나 개인 정보가 있는 앱에는 실행하지 마세요.</li>
+          <li>AI가 표시한 <strong>의심 결함은 후보</strong>입니다. 사람이 직접 재현해 확인해야 합니다.</li>
+          <li>Gemini 모드는 화면 이미지와 UI 정보를 Google Gemini API로 전송합니다. 규칙 기반 탐색은 외부 API 없이 동작합니다.</li>
+          <li>현재 macOS 빌드는 Apple Silicon용이며 로컬 서명만 사용합니다. 첫 실행 시 macOS 경고가 나타날 수 있고, 정식 배포에는 Apple Developer ID 서명과 공증이 필요합니다.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/ghost.png" width="20" height="20" alt="">
+        <span>Ghost User</span>
+      </div>
+      <nav class="footer-nav" aria-label="문서 링크">
+        <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/blob/main/docs/MACOS_INSTALL.md" target="_blank" rel="noopener">설치 안내</a>
+        <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/blob/main/LICENSE" target="_blank" rel="noopener">라이선스</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

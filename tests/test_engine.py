@@ -8,8 +8,9 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from ghost_user.engine import (Action, Android, Config, Decision, Observation, adb_path, choose_gemini,
-                               choose_local, explore, parse_screen, permitted_actions)
+from ghost_user.engine import (Action, Android, Config, Decision, Observation, SCENARIOS, adb_path,
+                               checkpoints_for, choose_gemini, choose_local, explore, parse_screen,
+                               permitted_actions)
 
 PACKAGE = "dev.ghostuser.ghost_user"
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 100, 200)
@@ -117,25 +118,34 @@ class EngineTests(unittest.TestCase):
     def test_search_actions_only_use_known_queries_and_search_fields(self):
         value = parse_screen(PNG, (
             f'<hierarchy><node package="{PACKAGE}" enabled="true" clickable="true" '
-            'class="android.widget.EditText" text="모델명 또는 다나와 링크" bounds="[0,0][100,50]"/>'
+            'class="android.widget.EditText" text="검색어를 입력하세요" bounds="[0,0][100,50]"/>'
             f'<node package="{PACKAGE}" enabled="true" clickable="true" '
             'class="android.widget.EditText" text="Password" password="true" '
             'bounds="[0,50][100,100]"/></hierarchy>'
         ).encode(), PACKAGE)
         actions = permitted_actions(value, "curious", "search")
         self.assertEqual([(a.kind, a.text) for a in actions],
-                         [("search", "Sony"), ("search", "zzzzghostuser"), ("search", "")])
+                         [("search", "ghostuser"), ("search", "ghostuser-no-match"), ("search", "")])
 
     def test_search_replaces_existing_text(self):
         value = parse_screen(PNG, (
             f'<hierarchy><node package="{PACKAGE}" enabled="true" clickable="true" '
-            'class="android.widget.EditText" text="Sony" bounds="[0,0][100,50]"/></hierarchy>'
+            'class="android.widget.EditText" text="ghostuser" bounds="[0,0][100,50]"/></hierarchy>'
         ).encode(), PACKAGE)
         android = Android(Config("emulator-5554", PACKAGE, "gemini", "curious", 3, "search"))
         with patch.object(android, "foreground", return_value=True), patch.object(android, "call") as call:
-            android.act(value, Action("search", 0, text="zzzzghostuser"))
-        self.assertIn((("shell", "input", "keyevent", "67", "67", "67", "67"),), [c for c in call.call_args_list])
-        self.assertIn((("shell", "input", "text", "zzzzghostuser"),), [c for c in call.call_args_list])
+            android.act(value, Action("search", 0, text="ghostuser-no-match"))
+        self.assertIn((("shell", "input", "keyevent", "123"),), [c for c in call.call_args_list])
+        self.assertIn((("shell", "input", "keyevent", "67", "67", "67", "67", "67", "67", "67", "67", "67"),),
+                      [c for c in call.call_args_list])
+        self.assertIn((("shell", "input", "text", "ghostuser-no-match"),), [c for c in call.call_args_list])
+
+    def test_scenario_registry_drives_probes_and_checkpoints(self):
+        config = Config("emulator-5554", PACKAGE, "gemini", "curious", 3, "search")
+        self.assertEqual(checkpoints_for(config), SCENARIOS["search"].checkpoints)
+        self.assertEqual(SCENARIOS["search"].search_probes, ("ghostuser", "ghostuser-no-match", ""))
+        self.assertTrue(SCENARIOS["search"].auto_search_checks)
+        self.assertEqual(SCENARIOS["general"].search_probes, ())
 
     def test_review_after_final_action_records_evidence(self):
         class ReviewAndroid(FakeAndroid):

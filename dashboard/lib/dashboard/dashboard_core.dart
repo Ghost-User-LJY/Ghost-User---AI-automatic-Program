@@ -2,7 +2,7 @@ part of 'dashboard.dart';
 
 // 상태 필드, 공통 헬퍼, 공통 UI 조각, 초기화와 정리.
 mixin _DashboardCore on State<Dashboard> {
-  final _package = TextEditingController(text: 'dev.ghostuser.ghost_user');
+  final _package = TextEditingController();
   final _steps = TextEditingController(text: '10');
   final _build = TextEditingController();
   final _goal = TextEditingController();
@@ -11,6 +11,7 @@ mixin _DashboardCore on State<Dashboard> {
   final _zoomController = TransformationController();
   final _client = http.Client();
   final Set<String> _selectedDevices = {};
+  final Map<String, String> _verifiedPackages = {};
   List<String> _devices = [];
   List<Map<String, dynamic>> _runs = [];
   Map<String, dynamic> _report = {'status': 'idle', 'events': []};
@@ -23,7 +24,7 @@ mixin _DashboardCore on State<Dashboard> {
   bool _hydrated = false;
   String _mode = 'gemini',
       _persona = 'curious',
-      _scenario = 'search',
+      _scenario = 'general',
       _profile = 'normal',
       _quality = 'fast';
   bool _connected = false,
@@ -45,6 +46,7 @@ mixin _DashboardCore on State<Dashboard> {
   bool _before = false;
   bool _split = false;
   bool _geminiConsent = false;
+  bool _modeChosen = false;
 
   List<Map<String, dynamic>> get events =>
       List<Map<String, dynamic>>.from(_report['events'] as List? ?? []);
@@ -55,6 +57,13 @@ mixin _DashboardCore on State<Dashboard> {
   List<Map<String, dynamic>> get findings =>
       events.where((e) => e['type'] == 'finding').toList();
   bool get running => _report['status'] == 'running';
+  String get _packageName => _package.text.trim();
+  bool get _packageVerified =>
+      _selectedDevices.isNotEmpty &&
+      _packageName.isNotEmpty &&
+      _selectedDevices.every(
+        (serial) => _verifiedPackages[serial] == _packageName,
+      );
   Map<String, dynamic> get config =>
       Map<String, dynamic>.from(_report['config'] as Map? ?? {});
   Map<String, dynamic> get checkpoints =>
@@ -205,7 +214,15 @@ mixin _DashboardCore on State<Dashboard> {
     if (setup['serial']?.isNotEmpty == true) {
       _selectedDevices.add(setup['serial']!);
     }
-    if (setup['mode'] == 'local') _mode = 'local';
+    if (setup['mode'] == 'local' || setup['mode'] == 'gemini') {
+      _mode = setup['mode']!;
+      _modeChosen = true;
+    }
+    final setupSerial = setup['serial'];
+    final setupPackage = setup['package'];
+    if (setupSerial?.isNotEmpty == true && setupPackage?.isNotEmpty == true) {
+      _verifySetupPackage(setupSerial!, setupPackage!);
+    }
     refreshDevices(reportError: false);
     poll();
     _timer = Timer.periodic(const Duration(milliseconds: 500), (timer) {
@@ -483,6 +500,31 @@ mixin _DashboardCore on State<Dashboard> {
     ),
   );
 
+  Widget modeCapability(String mode, String title, {required bool selected}) {
+    final p = GhostPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$title · ',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: selected ? p.ink : p.muted,
+              ),
+            ),
+            TextSpan(
+              text: _modeCapabilities[mode],
+              style: TextStyle(color: selected ? p.ink : p.muted),
+            ),
+          ],
+        ),
+        style: const TextStyle(fontSize: 13, height: 1.45),
+      ),
+    );
+  }
+
   Widget info(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Column(
@@ -504,6 +546,7 @@ mixin _DashboardCore on State<Dashboard> {
 
   // 다른 part의 mixin이 구현하는 메서드.
   Future<bool> refreshDevices({bool reportError = true});
+  Future<void> _verifySetupPackage(String serial, String package);
   Future<void> poll();
   Future<void> retryConnection();
   Future<void> start();

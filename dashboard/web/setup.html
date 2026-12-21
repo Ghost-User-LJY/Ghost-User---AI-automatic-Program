@@ -29,19 +29,22 @@
     <button id="checkPackage" class="secondary">설치 확인</button><p id="appStatus" class="status" role="status"></p>
   </section>
   <section><h2>탐색 방식</h2>
-    <div class="choice"><label><input type="radio" name="mode" value="gemini" checked> Gemini AI 탐색</label><label><input type="radio" name="mode" value="local"> 규칙 기반 탐색</label></div>
-    <p>Gemini 연결 테스트는 짧은 테스트 문장만 전송합니다. 실제 AI 탐색에서는 앱의 캡처와 UI 정보, 행동 기록을 Google Gemini API로 전송합니다.</p>
+    <div class="choice"><label><input type="radio" name="mode" value="local" checked> 규칙 기반 탐색</label><label><input type="radio" name="mode" value="gemini"> Gemini AI 탐색</label></div>
+    <p><strong>규칙 기반 탐색</strong> · API 키 없이 탭·스크롤·뒤로가기로 화면을 탐색하고 새 충돌(FATAL EXCEPTION)을 확인합니다. UI·기능 판정과 시나리오 체크포인트는 확인하지 않습니다.</p>
+    <p><strong>Gemini AI 탐색</strong> · 화면 비교로 UI·기능 의심 결함을 찾고 시나리오 체크포인트와 사용자 지정 목표를 확인합니다. 앱 화면과 UI 정보, 행동 기록을 Google Gemini API로 전송합니다.</p>
     <div class="key-summary"><p id="credentialSummary" role="status">Gemini 설정 확인 중…</p><button id="testKey" class="secondary">API 연결 테스트</button></div>
     <details id="keyDetails"><summary>Gemini API 키 저장·변경</summary><form id="keyForm" autocomplete="off"><label for="key">API 키</label><input id="key" type="password" required autocomplete="off" spellcheck="false"><label for="model">모델 ID</label><input id="model" required value="gemini-3.5-flash-lite"><button type="submit">API 키 저장</button></form></details>
     <p id="keyStatus" class="status" role="status"></p>
   </section>
-  </div><div class="footer"><a href="/">설정 건너뛰기</a><button id="finish">테스트 결과 열기 →</button></div>
+  </div><div class="footer"><a href="/">설정 건너뛰기</a><button id="finish" disabled>테스트 결과 열기 →</button></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 let verified = null;
 let keyVerified = false;
-function progress(){const done=[$('serial').value!=='',verified!==null,document.querySelector('[name=mode]:checked').value==='local'||keyVerified];['deviceStep','appStep','keyStep'].forEach((id,i)=>{const el=$(id);el.dataset.done=String(done[i]);el.querySelector('span').textContent=done[i]?'✓':'○';});}
+let geminiConfigured = false;
+let modeTouched = false;
+function progress(){const current=selected();const packageVerified=verified!==null&&verified.serial===current.serial&&verified.package===current.package;const done=[current.serial!=='',packageVerified,document.querySelector('[name=mode]:checked').value==='local'||geminiConfigured||keyVerified];['deviceStep','appStep','keyStep'].forEach((id,i)=>{const el=$(id);el.dataset.done=String(done[i]);el.querySelector('span').textContent=done[i]?'✓':'○';});$('finish').disabled=!done.every(Boolean);}
 function status(id, message, error = false) { const element = $(id); element.textContent = message; element.dataset.error = String(error); element.dataset.ok = String(!error); }
 async function request(url, options) { const response = await fetch(url, options); const data = await response.json(); if (!response.ok) throw Error(data.error || '요청에 실패했습니다.'); return data; }
 function selected() { return {serial: $('serial').value, package: $('package').value.trim()}; }
@@ -63,9 +66,9 @@ $('install').onclick = async () => { const file = $('apk').files[0], serial = $(
   catch (error) { status('appStatus',ghostUserErrorMessage(error),true); } finally { $('install').disabled = false; $('serial').disabled = false; }
 };
 $('testKey').onclick = async () => { $('testKey').disabled = true; keyVerified=false; status('keyStatus','연결 확인 중…'); try {const data = await request('/api/gemini/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); keyVerified=true; $('credentialSummary').textContent=`Gemini 연결됨 · ${data.model}`;status('keyStatus',`${data.model} 연결 성공`);} catch(error){status('keyStatus',ghostUserErrorMessage(error),true);} finally{$('testKey').disabled=false;progress();} };
-async function credentials(){try{const data=await request('/api/gemini');$('model').value=data.model;$('credentialSummary').textContent=data.configured?`키 저장됨 · 연결 미확인 · ${data.model}`:'Gemini API 키를 설정하세요.';$('keyDetails').open=!data.configured;}catch(error){status('keyStatus',ghostUserErrorMessage(error),true);}}
+async function credentials(){try{const data=await request('/api/gemini');geminiConfigured=data.configured===true;$('model').value=data.model;$('credentialSummary').textContent=data.configured?`키 저장됨 · 연결 미확인 · ${data.model}`:'Gemini API 키를 설정하세요.';$('keyDetails').open=!data.configured;if(geminiConfigured&&!modeTouched){const gemini=document.querySelector('[name=mode][value=gemini]');if(gemini)gemini.checked=true;}}catch(error){status('keyStatus',ghostUserErrorMessage(error),true);}finally{progress();}}
 $('keyForm').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;keyVerified=false;try{await request('/api/gemini',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:$('key').value.trim(),model:$('model').value.trim()})});$('key').value='';await credentials();status('keyStatus','API 키를 저장했습니다. 연결 테스트로 확인하세요.');}catch(error){status('keyStatus',ghostUserErrorMessage(error),true);}finally{button.disabled=false;progress();}};
-document.querySelectorAll('[name=mode]').forEach(el=>el.onchange=progress);
+document.querySelectorAll('[name=mode]').forEach(el=>el.onchange=()=>{modeTouched=true;progress();});
 $('finish').onclick = async () => { try { await checkPackage(); const mode = document.querySelector('[name=mode]:checked').value; if(mode==='gemini' && !(await request('/api/gemini')).configured) return status('keyStatus','Gemini 키를 먼저 저장하거나 규칙 기반 탐색을 선택하세요.',true); location.href='/?'+new URLSearchParams({...verified,mode}); } catch(error){status('appStatus',ghostUserErrorMessage(error),true);} };
 refresh();credentials();
 </script>

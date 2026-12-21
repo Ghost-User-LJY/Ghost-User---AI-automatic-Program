@@ -15,19 +15,27 @@ PNG = b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 100, 200)
 PACKAGE = "dev.ghostuser.ghost_user"
 
 
-def screen(query, count):
-    xml = f'<hierarchy><node package="{PACKAGE}" enabled="true" class="android.widget.EditText" text="{query}" bounds="[0,0][90,30]"/><node package="{PACKAGE}" text="{count}개 이어폰 후보" bounds="[0,35][100,70]"/><node package="{PACKAGE}" enabled="true" clickable="true" text="커널형" bounds="[0,70][100,90]"/></hierarchy>'
+def screen(query, count, selected=False):
+    xml = (f'<hierarchy><node package="{PACKAGE}" enabled="true" class="android.widget.EditText" '
+           f'text="{query}" bounds="[0,0][90,30]"/>'
+           f'<node package="{PACKAGE}" text="{count} results" bounds="[0,35][100,70]"/>'
+           f'<node package="{PACKAGE}" enabled="true" clickable="true" selected="{str(selected).lower()}" '
+           'text="Category A" bounds="[0,70][100,90]"/></hierarchy>')
     return parse_screen(PNG, xml.encode(), PACKAGE)
 
 
 class WorkflowTests(unittest.TestCase):
     def test_search_checkpoints_are_based_on_real_ui_text(self):
-        before = screen("모델명", 20)
-        current = screen("Sony", 5)
-        self.assertEqual(search_checks(current, before, [{"kind": "search", "text": "Sony"}]), {"known"})
-        self.assertEqual(search_checks(screen("zzzzghostuser", 0), current, [{"kind": "search", "text": "zzzzghostuser"}]), {"empty"})
-        self.assertEqual(search_checks(screen("모델명", 20), screen("zzzzghostuser", 0), [{"kind": "search", "text": ""}]), {"clear"})
-        self.assertEqual(search_checks(screen("모델명", 14), before, [{"kind": "tap", "target": {"label": "커널형"}}]), {"filter"})
+        before = screen("검색어", 20)
+        current = screen("ghostuser", 5)
+        self.assertEqual(search_checks(current, before, [{"kind": "search", "text": "ghostuser"}]),
+                         {"input", "results"})
+        empty = screen("ghostuser-no-match", 0)
+        self.assertEqual(search_checks(empty, current, [{"kind": "search", "text": "ghostuser-no-match"}]),
+                         {"input", "results"})
+        self.assertEqual(search_checks(screen("검색어", 20), empty, [{"kind": "search", "text": ""}]), {"clear"})
+        self.assertEqual(search_checks(screen("검색어", 14, selected=True), before,
+                                         [{"kind": "tap", "target": {"label": "Category A"}}]), {"filter"})
 
     def test_success_is_not_a_defect(self):
         self.assertTrue(describes_success(Observation("functional", "Search", "Results", "검색 결과가 정상적으로 표시됨", "high")))
@@ -40,9 +48,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(contradicts_search_check(Observation("ui", "검색 영역 잘림", "정상 레이아웃", "검색창 일부 잘림", "high"), {"clear"}))
 
     def test_replay_resolves_semantic_target(self):
-        current = screen("Sony", 5)
-        action = resolve_action(current, {"kind": "tap", "target": {"label": "커널형"}})
-        self.assertEqual(current.elements[action.element].label, "커널형")
+        current = screen("ghostuser", 5)
+        action = resolve_action(current, {"kind": "tap", "target": {"label": "Category A"}})
+        self.assertEqual(current.elements[action.element].label, "Category A")
         with self.assertRaises(ReplayMismatch):
             resolve_action(current, {"kind": "tap", "target": {"label": "missing"}})
 

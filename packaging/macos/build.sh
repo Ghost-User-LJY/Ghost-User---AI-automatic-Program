@@ -8,7 +8,7 @@ fi
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build_python="${GHOST_USER_BUILD_PYTHON:-python3}"
-for tool in flutter swiftc codesign ditto hdiutil; do
+for tool in flutter swiftc codesign ditto hdiutil shasum; do
   if ! command -v "$tool" >/dev/null; then
     echo "$tool 명령이 필요합니다." >&2
     exit 1
@@ -19,8 +19,19 @@ if ! "$build_python" -c 'import sys, PyInstaller, certifi, PIL; assert sys.versi
   exit 1
 fi
 
-mkdir -p "$root/.build" "$root/dist/macos"
+arch="$(uname -m)"
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$root/packaging/macos/Info.plist" 2>/dev/null || true)"
+if [[ -z "$version" ]]; then
+  echo "Info.plist에서 버전을 읽지 못했습니다." >&2
+  exit 1
+fi
+dmg_name="Ghost-User-${version}-macos-${arch}.dmg"
+
+dist_dir="$root/dist/macos"
+release_dir="$dist_dir/release-${arch}"
+mkdir -p "$root/.build" "$dist_dir"
 work_dir="$(mktemp -d "$root/.build/macos.XXXXXX")"
+trap 'rm -rf "$work_dir"' EXIT
 image_root="$work_dir/image"
 app="$image_root/Ghost User.app"
 resources="$app/Contents/Resources"
@@ -44,23 +55,30 @@ mkdir -p "$app/Contents/MacOS" "$resources/engine"
 ditto "$work_dir/dist/ghost-user-server" "$resources/engine/ghost-user-server"
 cp "$root/packaging/macos/Info.plist" "$app/Contents/Info.plist"
 cp "$root/packaging/macos/GhostUser.icns" "$resources/GhostUser.icns"
+cp "$root/LICENSE" "$resources/LICENSE"
 swiftc "$root/packaging/macos/launcher.swift" -framework AppKit -framework WebKit \
   -module-cache-path "$work_dir/swift-cache" -Xcc "-fmodules-cache-path=$work_dir/clang-cache" \
   -o "$app/Contents/MacOS/GhostUserLauncher"
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 
-dmg="$work_dir/Ghost-User.dmg"
+staging="$work_dir/release"
+mkdir -p "$staging"
+dmg="$staging/$dmg_name"
 hdiutil create -volname "Ghost User" -srcfolder "$image_root" -format UDZO "$dmg"
-release_dir="$(mktemp -d "$root/dist/macos/release-$(uname -m)-XXXXXX")"
-ditto "$app" "$release_dir/Ghost User.app"
-cp "$dmg" "$release_dir/Ghost-User.dmg"
-codesign --verify --deep --strict "$release_dir/Ghost User.app"
-# 최신 빌드만 남기고 이전 빌드 앱과 임시 작업 폴더를 삭제한다.
-for old in "$root"/dist/macos/release-*; do
-  if [[ -d "$old" && "$old" != "$release_dir" ]]; then
+ditto "$app" "$staging/Ghost User.app"
+(
+  cd "$staging"
+  shasum -a 256 "$dmg_name" > "$dmg_name.sha256"
+  shasum -a 256 -c "$dmg_name.sha256"
+)
+# 최신 빌드만 남기고 준비된 결과 폴더로 교체한다.
+for old in "$dist_dir"/release-*; do
+  if [[ -d "$old" ]]; then
     rm -rf "$old"
   fi
 done
-rm -rf "$root"/.build/macos.*
-echo "앱과 DMG가 준비되었습니다. $release_dir"
+mv "$staging" "$release_dir"
+echo "앱과 DMG, 체크섬이 준비되었습니다. $release_dir"
+echo "릴리스 파일: $release_dir/$dmg_name"
+echo "체크섬 파일: $release_dir/$dmg_name.sha256"

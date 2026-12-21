@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from .engine import Action, Android, Config, Screen, choose_gemini, describes_success, search_checks
+from .engine import Action, Android, Config, SCENARIOS, Screen, choose_gemini, describes_success, search_checks
 from .reports import finding_key
 
 
@@ -108,8 +108,8 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
             decision = choose_gemini(after, config, attempted, history, screen, True, stop,
                                      reference_findings=expected_findings)
             completed_checks.update(decision.completed_checks)
-            if config.scenario == "search":
-                completed_checks.update(search_checks(after, screen, history))
+            if SCENARIOS[config.scenario].auto_search_checks:
+                completed_checks.update(search_checks(after, screen, history, config.scenario))
             publish({"type": "review", "number": number + 1, "after_step": number,
                      "screenshot": filename, "before_screenshot": event["screenshot"],
                      "screen": after.signature, "outcome": decision.outcome,

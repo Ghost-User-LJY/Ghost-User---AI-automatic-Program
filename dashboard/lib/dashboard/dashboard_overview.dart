@@ -230,6 +230,7 @@ mixin _DashboardOverview on _DashboardCore {
           _goal.text = selected;
           _scenario = 'custom';
           _mode = 'gemini';
+          _modeChosen = true;
         });
       }
     } catch (error) {
@@ -310,6 +311,7 @@ mixin _DashboardOverview on _DashboardCore {
         _steps.text = selected['max_steps'].toString();
         _scenario = selected['scenario'];
         _mode = selected['mode'];
+        _modeChosen = true;
         _persona = selected['persona'];
         _profile = selected['profile'];
         _quality = selected['quality'];
@@ -530,7 +532,20 @@ mixin _DashboardOverview on _DashboardCore {
           const SizedBox(height: 10),
           TextField(
             controller: _package,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: '앱 패키지'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _packageName.isEmpty
+                ? '테스트할 앱 패키지를 입력하세요.'
+                : _packageVerified
+                ? '선택한 기기에 앱 설치가 확인되었습니다.'
+                : '기기·앱 설정에서 앱 설치를 확인하세요.',
+            style: TextStyle(
+              fontSize: 12,
+              color: _packageVerified ? p.success : p.muted,
+            ),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -542,6 +557,18 @@ mixin _DashboardOverview on _DashboardCore {
           ),
           const SizedBox(height: 12),
           dropdown('시나리오', _scenario, _scenarios, (v) => _scenario = v),
+          if (_scenarioInfo[_scenario] case final info?) ...[
+            Text(
+              info.description,
+              style: TextStyle(fontSize: 13, color: p.muted),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '확인 항목 · ${info.checkpoints.join(', ')}',
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_scenario == 'custom') ...[
             TextField(
               controller: _goal,
@@ -560,10 +587,18 @@ mixin _DashboardOverview on _DashboardCore {
               label: const Text('AI 목표 제안'),
             ),
           ],
-          dropdown('탐색 엔진', _mode, {
-            'gemini': 'Gemini AI',
-            'local': '규칙 기반 탐색',
-          }, (v) => _mode = v),
+          dropdown(
+            '탐색 엔진',
+            _mode,
+            {'gemini': 'Gemini AI', 'local': '규칙 기반 탐색'},
+            (v) {
+              _mode = v;
+              _modeChosen = true;
+            },
+          ),
+          modeCapability('local', '규칙 기반 탐색', selected: _mode == 'local'),
+          modeCapability('gemini', 'Gemini AI', selected: _mode == 'gemini'),
+          const SizedBox(height: 6),
           TextButton.icon(
             onPressed: () => setState(() => _showSettings = !_showSettings),
             iconAlignment: IconAlignment.end,
@@ -593,14 +628,16 @@ mixin _DashboardOverview on _DashboardCore {
             children: [
               Expanded(
                 child: Text(
-                  _gemini['configured'] == true
+                  _mode == 'local'
+                      ? '규칙 기반 탐색은 API 키 없이 동작합니다.'
+                      : _gemini['configured'] == true
                       ? _geminiLabel
                       : 'Gemini 키 설정 필요',
                   style: TextStyle(
                     fontSize: 12,
-                    color: _geminiVerified == true
+                    color: _mode != 'local' && _geminiVerified == true
                         ? p.success
-                        : _geminiVerified == false
+                        : _mode != 'local' && _geminiVerified == false
                         ? p.confirmedDefect
                         : p.muted,
                   ),
@@ -663,6 +700,8 @@ mixin _DashboardOverview on _DashboardCore {
           ),
         if (!_connected ||
             _selectedDevices.isEmpty ||
+            !_packageVerified ||
+            (_scenario == 'custom' && _mode == 'local') ||
             (_mode == 'gemini' && _gemini['configured'] != true))
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -671,6 +710,12 @@ mixin _DashboardOverview on _DashboardCore {
                   ? (_connectionError ?? '로컬 서버 연결을 확인하세요.')
                   : _selectedDevices.isEmpty
                   ? '에뮬레이터를 연결하고 선택하세요.'
+                  : _packageName.isEmpty
+                  ? '테스트할 앱 패키지를 입력하고 설치를 확인하세요.'
+                  : !_packageVerified
+                  ? '기기·앱 설정에서 앱 설치를 확인하세요.'
+                  : _scenario == 'custom' && _mode == 'local'
+                  ? '사용자 지정 시나리오는 Gemini AI에서 사용하세요.'
                   : 'Gemini API 키를 설정하세요.',
               style: TextStyle(color: p.muted),
             ),
@@ -681,6 +726,8 @@ mixin _DashboardOverview on _DashboardCore {
               !_connected ||
                   _submitting ||
                   _selectedDevices.isEmpty ||
+                  !_packageVerified ||
+                  (_scenario == 'custom' && _mode == 'local') ||
                   (_mode == 'gemini' && _gemini['configured'] != true)
               ? null
               : start,
