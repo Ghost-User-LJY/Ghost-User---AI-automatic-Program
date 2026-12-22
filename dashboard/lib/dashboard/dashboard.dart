@@ -25,6 +25,15 @@ part 'dashboard_workspace.dart';
 const _clickPreviewDuration = Duration(milliseconds: 1400);
 const _avdBootTimeout = Duration(minutes: 4);
 
+const _eventFilters = {
+  'all': '전체',
+  'step': '행동',
+  'review': 'AI 판단',
+  'findings': '모든 결함',
+  'suspected': '검토할 결함',
+  'confirmed': '확인된 결함',
+};
+
 const _scenarios = {
   'custom': '사용자 지정 시나리오',
   'general': '일반 탐색',

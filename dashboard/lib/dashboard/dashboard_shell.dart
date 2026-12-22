@@ -1,5 +1,8 @@
 part of 'dashboard.dart';
 
+// 1000px 이상은 넓은 레이아웃, 400px 미만은 상태 라벨을 숨기는 좁은 상단 바다.
+const _wideBreakpoint = 1000.0;
+
 // 화면 틀: 사이드바, 상단 바, 페이지 구성.
 mixin _DashboardShell on _DashboardCore {
   Widget _regressionSummary() {
@@ -81,7 +84,7 @@ mixin _DashboardShell on _DashboardCore {
     body: SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 1000;
+          final wide = constraints.maxWidth >= _wideBreakpoint;
           return Column(
             children: [
               Expanded(
@@ -92,7 +95,7 @@ mixin _DashboardShell on _DashboardCore {
                     Expanded(
                       child: Column(
                         children: [
-                          topBar(wide: wide),
+                          topBar(width: constraints.maxWidth),
                           if (_connectionError != null) connectionBanner(),
                           Expanded(child: pageContent()),
                         ],
@@ -462,132 +465,240 @@ mixin _DashboardShell on _DashboardCore {
     );
   }
 
-  Widget topBar({required bool wide}) {
+  // 상태별 (전체 라벨, 짧은 라벨, 아이콘, 색상)을 한 곳에서 정한다.
+  (String, String, IconData, Color) _engineVisual(GhostPalette p) => _connected
+      ? ('엔진 연결됨', '연결됨', Icons.cloud_done_outlined, p.success)
+      : _connectionError != null
+      ? ('엔진 연결 끊김', '연결 끊김', Icons.cloud_off_outlined, p.confirmedDefect)
+      : ('엔진 연결 확인 중', '확인 중', Icons.cloud_outlined, p.muted);
+
+  (String, String, IconData, Color) _geminiVisual(GhostPalette p) {
+    if (_gemini['configured'] != true) {
+      return ('Gemini 미설정', '미설정', Icons.auto_awesome_outlined, p.muted);
+    }
+    if (_geminiVerified == true) {
+      return ('Gemini 연결됨', '연결됨', Icons.check_circle_outline, p.success);
+    }
+    if (_geminiVerified == false) {
+      return ('Gemini 연결 실패', '연결 실패', Icons.error_outline, p.confirmedDefect);
+    }
+    return ('Gemini 키 확인 필요', '확인 필요', Icons.key_outlined, p.ink);
+  }
+
+  Widget _engineStatusBadge({required bool showLabel}) {
+    final p = GhostPalette.of(context);
+    final (label, shortLabel, icon, color) = _engineVisual(p);
+    final statusIcon = Icon(icon, size: 17, color: color);
+    final visual = showLabel
+        ? Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                statusIcon,
+                const SizedBox(width: 4),
+                Text(
+                  shortLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : SizedBox(width: 32, height: 44, child: Center(child: statusIcon));
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(message: label, child: visual),
+    );
+  }
+
+  Widget _geminiStatusButton({required bool showLabel}) {
+    final p = GhostPalette.of(context);
+    final (label, shortLabel, icon, color) = _geminiVisual(p);
+    return Semantics(
+      button: true,
+      label: 'Gemini 상태: $label',
+      hint: '설정 열기',
+      onTap: showGeminiDialog,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: '$label · 설정 열기',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: showGeminiDialog,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: p.screenSurface,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: p.line),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 15, color: color),
+                    if (showLabel) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        shortLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget topBar({required double width}) {
     final p = GhostPalette.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final geminiColor = _geminiVerified == true
-        ? p.success
-        : _geminiVerified == false
-        ? p.confirmedDefect
-        : _gemini['configured'] == true
-        ? p.ink
-        : p.muted;
+    final wide = width >= _wideBreakpoint;
+    final showStatusLabels = width >= 400;
+    final horizontalPadding = switch (width) {
+      >= _wideBreakpoint => 18.0,
+      < 400 => 10.0,
+      _ => 14.0,
+    };
     return Container(
       height: 52,
       decoration: BoxDecoration(
         color: p.surface,
         border: Border(bottom: BorderSide(color: p.line)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Row(
         children: [
-          if (!wide) ...[
-            _brandMark(size: 26),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Ghost User',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: p.ink,
-                ),
-              ),
+          Expanded(
+            child: _topBarLeading(
+              p,
+              wide: wide,
+              showStatusLabels: showStatusLabels,
             ),
-          ] else ...[
-            Text(
+          ),
+          _topBarActions(
+            p,
+            wide: wide,
+            isDark: isDark,
+            showStatusLabels: showStatusLabels,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _topBarLeading(
+    GhostPalette p, {
+    required bool wide,
+    required bool showStatusLabels,
+  }) {
+    if (wide) {
+      return Row(
+        children: [
+          Flexible(
+            child: Text(
               _navigation[_page].$2,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: p.ink,
               ),
             ),
-            if (_report['id'] != null) ...[
-              const SizedBox(width: 10),
-              _metaTag(shortId(_report['id']), mono: true),
-            ],
-            const Spacer(),
+          ),
+          if (_report['id'] != null) ...[
+            const SizedBox(width: 10),
+            _metaTag(shortId(_report['id']), mono: true),
           ],
-          if (!wide) ...[
-            Icon(
-              Icons.circle,
-              size: 8,
-              color: _connected
-                  ? p.success
-                  : _connectionError != null
-                  ? p.confirmedDefect
-                  : p.muted,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        _brandMark(size: 26),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Ghost User',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: p.ink,
             ),
-            const SizedBox(width: 6),
-          ],
-          if (running) ...[
+          ),
+        ),
+        const SizedBox(width: 4),
+        _engineStatusBadge(showLabel: showStatusLabels),
+      ],
+    );
+  }
+
+  Widget _topBarActions(
+    GhostPalette p, {
+    required bool wide,
+    required bool isDark,
+    required bool showStatusLabels,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (running) ...[
+          if (wide) ...[
             OutlinedButton.icon(
               onPressed: stop,
               icon: const Icon(Icons.stop_circle_outlined, size: 15),
               label: const Text('중지'),
             ),
             const SizedBox(width: 8),
-          ],
-          InkWell(
-            borderRadius: BorderRadius.circular(7),
-            onTap: showGeminiDialog,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: p.screenSurface,
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: p.line),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: _gemini['configured'] == true
-                          ? geminiColor
-                          : p.muted,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  if (wide) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      _geminiLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: geminiColor,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+          ] else
+            IconButton(
+              tooltip: '테스트 중지',
+              onPressed: stop,
+              icon: Icon(Icons.stop_circle_outlined, size: 20, color: p.ink),
             ),
-          ),
-          const SizedBox(width: 6),
+        ],
+        _geminiStatusButton(showLabel: showStatusLabels),
+        if (!wide) ...[
+          const SizedBox(width: 2),
           IconButton(
             tooltip: '기기·앱 설정',
             onPressed: showDeviceSetupDialog,
             icon: Icon(Icons.settings_outlined, size: 18, color: p.muted),
           ),
-          IconButton(
-            tooltip: isDark ? '라이트 모드로 전환' : '다크 모드로 전환',
-            onPressed: widget.onToggleTheme == null
-                ? null
-                : () => widget.onToggleTheme!(Theme.of(context).brightness),
-            icon: Icon(
-              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              size: 18,
-              color: p.muted,
-            ),
-          ),
         ],
-      ),
+        IconButton(
+          tooltip: isDark ? '라이트 모드로 전환' : '다크 모드로 전환',
+          onPressed: widget.onToggleTheme == null
+              ? null
+              : () => widget.onToggleTheme!(Theme.of(context).brightness),
+          icon: Icon(
+            isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            size: 18,
+            color: p.muted,
+          ),
+        ),
+      ],
     );
   }
 }

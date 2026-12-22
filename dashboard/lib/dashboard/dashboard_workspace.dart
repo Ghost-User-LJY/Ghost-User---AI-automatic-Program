@@ -211,6 +211,8 @@ mixin _DashboardWorkspace on _DashboardCore {
               Expanded(
                 child: Text(
                   running ? '실시간 앱 화면' : '단계별 화면 캡처',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.bold,
@@ -257,15 +259,15 @@ mixin _DashboardWorkspace on _DashboardCore {
                   icon: const Icon(Icons.more_horiz),
                 ),
               if (hasReport && wide)
-                IconButton(
-                  tooltip: 'HTML 보고서',
+                TextButton.icon(
                   onPressed: running
                       ? null
                       : () => launchUrl(
                           uri('/api/report/html?id=${_report['id']}'),
                           webOnlyWindowName: '_self',
                         ),
-                  icon: const Icon(Icons.description_outlined),
+                  icon: const Icon(Icons.description_outlined, size: 17),
+                  label: const Text('HTML 보고서'),
                 ),
               if (hasReport && wide)
                 TextButton.icon(
@@ -815,14 +817,68 @@ mixin _DashboardWorkspace on _DashboardCore {
             ),
             const Divider(height: 24),
           ],
-          dropdown('기록 필터', _eventFilter, const {
-            'all': '전체',
-            'step': '행동',
-            'review': 'AI 판단',
-            'findings': '모든 결함',
-            'suspected': '검토할 결함',
-            'confirmed': '확인된 결함',
-          }, (value) => _eventFilter = value),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PopupMenuButton<String>(
+              tooltip: '기록 필터',
+              initialValue: _eventFilter,
+              onSelected: (value) => setState(() => _eventFilter = value),
+              itemBuilder: (context) => [
+                for (final option in _eventFilters.entries)
+                  PopupMenuItem(
+                    value: option.key,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          child: option.key == _eventFilter
+                              ? const Icon(Icons.check, size: 16)
+                              : null,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(option.value),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: p.screenSurface,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: p.line),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.filter_list, size: 16, color: p.muted),
+                    const SizedBox(width: 6),
+                    Text(
+                      '필터',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _eventFilters[_eventFilter] ?? '전체',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(Icons.expand_more, size: 18, color: p.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           Expanded(
             child: ListView(
               children: [

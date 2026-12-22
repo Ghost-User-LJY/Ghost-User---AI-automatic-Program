@@ -348,7 +348,10 @@ class Handler(BaseHTTPRequestHandler):
             if match := re.fullmatch(r"/api/privacy/preview/([a-f0-9]{32})\.png", path):
                 return self.send_data(SESSION.preview_image(match[1]), "image/png")
             if path == "/api/report/html":
-                return self.send_data(html_report(SESSION.get(query.get("id", [""])[0])), "text/html; charset=utf-8", attachment="ghost-user-report.html")
+                report = SESSION.get(query.get("id", [""])[0])
+                directory = SESSION.runs / report["id"]
+                return self.send_data(html_report(report, directory if directory.is_dir() else None),
+                                      "text/html; charset=utf-8", attachment="ghost-user-report.html")
             if path == "/api/state":
                 run_id = query.get("id", [None])[0]
                 report = SESSION.get(run_id) if run_id else SESSION.snapshot()

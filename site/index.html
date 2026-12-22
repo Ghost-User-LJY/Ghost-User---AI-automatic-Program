@@ -4,9 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ghost User — Android 앱을 대신 탐색하는 테스트 도구</title>
-  <meta name="description" content="Ghost User는 Android 에뮬레이터에서 앱을 대신 탐색하고, 미리보기 마스킹·회귀 비교·ANR 및 로딩 탐지로 결함의 증거를 모아주는 macOS 앱입니다.">
+  <meta name="description" content="Ghost User는 대시보드에서 Android 에뮬레이터를 실행하고 앱을 대신 탐색해, 미리보기 마스킹·회귀 비교·ANR 및 로딩 탐지로 결함의 증거를 모아주는 macOS 앱입니다.">
   <meta name="theme-color" content="#121316">
+  <link rel="canonical" href="https://ghost-user-ljy.github.io/Ghost-User---AI-automatic-Program/">
   <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:site_name" content="Ghost User">
+  <meta property="og:title" content="Ghost User — Android 앱을 대신 탐색하는 테스트 도구">
+  <meta property="og:description" content="대시보드에서 Android 에뮬레이터를 실행하고 앱을 대신 탐색해, 미리보기 마스킹·회귀 비교·ANR 및 로딩 탐지로 결함의 증거를 모아주는 macOS 앱입니다.">
+  <meta property="og:url" content="https://ghost-user-ljy.github.io/Ghost-User---AI-automatic-Program/">
+  <meta property="og:image" content="https://ghost-user-ljy.github.io/Ghost-User---AI-automatic-Program/assets/dashboard-preview.png">
+  <meta property="og:image:width" content="2560">
+  <meta property="og:image:height" content="1440">
+  <meta property="og:image:alt" content="Ghost User 대시보드 예시 화면. 완료된 테스트와 확인 1개·의심 2개 결함 요약, 메모 앱 실행 화면, 탐색 기록이 표시됩니다.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ghost User — Android 앱을 대신 탐색하는 테스트 도구">
+  <meta name="twitter:description" content="대시보드에서 Android 에뮬레이터를 실행하고 앱을 대신 탐색해, 미리보기 마스킹·회귀 비교·ANR 및 로딩 탐지로 결함의 증거를 모아주는 macOS 앱입니다.">
+  <meta name="twitter:image" content="https://ghost-user-ljy.github.io/Ghost-User---AI-automatic-Program/assets/dashboard-preview.png">
+  <meta name="twitter:image:alt" content="Ghost User 대시보드 예시 화면">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body id="top">
@@ -42,7 +59,7 @@
           </div>
           <p class="hero-note">v1.0.0 · Apple Silicon(arm64) DMG</p>
         </div>
-        <img class="shot" src="./assets/dashboard-preview.png" width="1314" height="651" alt="Ghost User 대시보드 예시 화면. 완료된 테스트, 확인된 결함 1개, 의심 결함 2개, 실행 화면과 탐색 기록이 표시됩니다.">
+        <img class="shot" src="./assets/dashboard-preview.png" width="2560" height="1440" alt="Ghost User 대시보드 예시 화면. 완료된 테스트와 확인 1개·의심 2개 결함 요약, 메모 앱 실행 화면, 탐색 기록이 표시됩니다.">
       </div>
     </section>
 
@@ -50,18 +67,18 @@
       <div class="wrap">
         <div class="section-heading">
           <h2 id="how-title">세 단계면 충분합니다.</h2>
-          <p>에뮬레이터와 테스트 앱만 준비하면 바로 시작할 수 있습니다.</p>
+          <p>Android Studio 에뮬레이터와 테스트 앱만 준비하면 대시보드에서 바로 시작할 수 있습니다.</p>
         </div>
         <ol class="steps">
           <li>
             <span class="step-number" aria-hidden="true">01</span>
             <h3>에뮬레이터와 앱을 준비합니다</h3>
-            <p>Android 에뮬레이터를 실행하고 테스트할 앱을 설치합니다.</p>
+            <p>Android Studio SDK Manager에서 Android SDK Platform-Tools와 Android Emulator를 설치하고, Device Manager에서 테스트용 AVD를 만듭니다. 테스트할 앱도 준비합니다.</p>
           </li>
           <li>
             <span class="step-number" aria-hidden="true">02</span>
-            <h3>테스트를 실행합니다</h3>
-            <p>대시보드에서 기기와 테스트할 앱을 고르고 규칙 기반 탐색이나 Gemini 탐색을 시작합니다.</p>
+            <h3>가상 기기를 실행하고 테스트합니다</h3>
+            <p><code>새 테스트</code> 화면의 <code>가상 기기 실행</code>에서 AVD를 고르면 사용 가능한 빈 포트로 에뮬레이터가 시작됩니다. 부팅 완료까지 <code>부팅 완료를 기다리는 중…</code> 상태가 표시되고, 완료되면 기기 목록이 자동으로 새로고침되어 새 에뮬레이터가 선택됩니다. 이어서 기기와 앱을 고르고 규칙 기반 탐색이나 Gemini 탐색을 시작합니다.</p>
           </li>
           <li>
             <span class="step-number" aria-hidden="true">03</span>
@@ -76,9 +93,14 @@
       <div class="wrap">
         <div class="section-heading">
           <h2 id="features-title">테스트의 빈틈을 줄입니다.</h2>
-          <p>민감 정보를 가린 채 분석하고, 이전 결과와 비교하며, 앱이 멈추거나 느려지는 순간도 기록합니다.</p>
+          <p>대시보드에서 에뮬레이터를 실행하고, 민감 정보를 가린 채 분석하며, 이전 결과와 비교하고 멈춤·지연 순간도 기록합니다.</p>
         </div>
         <ul class="feature-list">
+          <li>
+            <span class="feature-label">가상 기기 실행</span>
+            <h3>AVD 실행 · 부팅 대기 · 자동 새로고침</h3>
+            <p>Android Studio Device Manager에서 만든 AVD를 대시보드에서 골라 사용 가능한 빈 포트로 실행합니다. 부팅 완료까지 <code>부팅 완료를 기다리는 중…</code> 상태를 표시하고, 완료되면 기기 목록을 자동으로 새로고침해 새 에뮬레이터를 선택합니다. 부팅에 실패하거나 시간이 초과되면 오류와 다시 시도 안내를 보여줍니다.</p>
+          </li>
           <li>
             <span class="feature-label">전송 전 가리기</span>
             <h3>미리보기 마스킹</h3>
@@ -102,7 +124,7 @@
       <div class="wrap download-inner">
         <div>
           <h2 id="download-title">macOS에서 시작하세요.</h2>
-          <p class="download-copy">최신 <strong>v1.0.0</strong> DMG는 Apple Silicon(arm64) Mac용입니다. <code>Ghost-User-1.0.0-macos-arm64.dmg</code>와 체크섬 파일을 같은 폴더에 내려받은 뒤 설치 안내를 따라 실행하세요. Android 에뮬레이터와 테스트 앱은 별도로 준비합니다.</p>
+          <p class="download-copy">최신 <strong>v1.0.0</strong> DMG는 Apple Silicon(arm64) Mac용입니다. <code>Ghost-User-1.0.0-macos-arm64.dmg</code>와 체크섬 파일을 같은 폴더에 내려받은 뒤 설치 안내를 따라 실행하세요.</p>
           <p class="download-command">체크섬 확인: <code>shasum -a 256 -c Ghost-User-1.0.0-macos-arm64.dmg.sha256</code></p>
           <p class="download-links">
             <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/blob/main/docs/MACOS_INSTALL.md" target="_blank" rel="noopener">설치 안내</a>
@@ -113,6 +135,23 @@
           <a class="button button-dark" href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/releases/latest/download/Ghost-User-1.0.0-macos-arm64.dmg" target="_blank" rel="noopener">최신 DMG 다운로드</a>
           <p class="download-note">v1.0.0 · Apple Silicon(arm64) · <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/releases/latest/download/Ghost-User-1.0.0-macos-arm64.dmg.sha256" target="_blank" rel="noopener">체크섬(.sha256)</a></p>
         </div>
+      </div>
+      <div class="wrap download-info">
+        <div class="download-requirements">
+          <h3>준비물</h3>
+          <ul>
+            <li>Apple Silicon(arm64) Mac</li>
+            <li>Android Studio SDK Manager의 Android SDK Platform-Tools와 Android Emulator</li>
+            <li>Device Manager에서 만든 테스트용 AVD</li>
+            <li>테스트할 앱(APK 파일 또는 패키지 이름)</li>
+            <li>Gemini 탐색용 API 키(선택, 규칙 기반 탐색은 키 없이 동작)</li>
+          </ul>
+        </div>
+        <aside class="download-warning" aria-labelledby="signing-title">
+          <h3 id="signing-title">로컬 서명 빌드입니다</h3>
+          <p>현재 DMG는 Apple이 발급한 Developer ID 서명과 공증 없이 로컬 서명(ad hoc)만 사용합니다. 첫 실행 시 macOS가 확인할 수 없는 개발자라는 경고를 표시할 수 있습니다.</p>
+          <p>Finder에서 <code>Ghost User.app</code>을 오른쪽 클릭해 <strong>열기</strong>를 선택하거나, 시스템 설정 → 개인정보 보호 및 보안에서 <strong>확인 없이 열기</strong>를 선택하세요. 자세한 절차는 <a href="https://github.com/Ghost-User-LJY/Ghost-User---AI-automatic-Program/blob/main/docs/MACOS_INSTALL.md" target="_blank" rel="noopener">설치 안내</a>에 있습니다.</p>
+        </aside>
       </div>
     </section>
 
@@ -126,7 +165,6 @@
           <li>테스트용 앱과 Android 에뮬레이터에서만 사용하세요. 실제 계정이나 개인 정보가 있는 앱에는 실행하지 마세요.</li>
           <li>AI가 표시한 <strong>의심 결함은 후보</strong>입니다. 사람이 직접 재현해 확인해야 합니다.</li>
           <li>Gemini 모드는 자동·고정 가림을 적용한 화면 이미지와 UI 정보를 Google Gemini API로 전송합니다. 규칙 기반 탐색은 외부 API 없이 동작합니다.</li>
-          <li>현재 macOS 빌드는 Apple Silicon용이며 로컬 서명만 사용합니다. 첫 실행 시 macOS 경고가 나타날 수 있고, 정식 배포에는 Apple Developer ID 서명과 공증이 필요합니다.</li>
         </ul>
       </div>
     </section>

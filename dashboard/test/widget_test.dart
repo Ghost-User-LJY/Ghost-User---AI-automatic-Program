@@ -104,7 +104,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('라이트 모드로 전환'), findsOneWidget);
 
-    await tester.tap(find.text('Gemini 설정'));
+    await tester.tap(find.byTooltip('Gemini 미설정 · 설정 열기'));
     await tester.pumpAndSettle();
     expect(find.text('Gemini API 설정'), findsOneWidget);
     await tester.tap(find.text('닫기'));
