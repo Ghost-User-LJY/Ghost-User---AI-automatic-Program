@@ -243,6 +243,10 @@ a {
   padding: clamp(76px, 9vw, 112px) 0;
 }
 
+.features {
+  padding-bottom: clamp(76px, 9vw, 112px);
+}
+
 .section-heading {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
@@ -267,7 +271,8 @@ a {
   line-height: 1.7;
 }
 
-.steps {
+.steps,
+.feature-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
@@ -276,17 +281,20 @@ a {
   list-style: none;
 }
 
-.steps li {
+.steps li,
+.feature-list li {
   min-width: 0;
   padding: 26px 32px 0 0;
 }
 
-.steps li + li {
+.steps li + li,
+.feature-list li + li {
   padding-left: 32px;
   border-left: 1px solid var(--line);
 }
 
-.step-number {
+.step-number,
+.feature-label {
   display: block;
   color: var(--muted);
   font-family: var(--font-mono);
@@ -295,7 +303,8 @@ a {
   letter-spacing: 0.02em;
 }
 
-.steps h3 {
+.steps h3,
+.feature-list h3 {
   margin: 24px 0 10px;
   font-size: clamp(1.15rem, 1.6vw, 1.35rem);
   font-weight: 700;
@@ -303,7 +312,8 @@ a {
   letter-spacing: -0.03em;
 }
 
-.steps p {
+.steps p,
+.feature-list p {
   margin: 0;
   color: var(--muted);
   font-size: 0.96rem;
@@ -336,11 +346,47 @@ a {
 }
 
 .download-copy {
-  max-width: 52ch;
+  max-width: 56ch;
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 0.98rem;
   line-height: 1.7;
+}
+
+.download-copy code,
+.download-command code {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+.download-command {
+  max-width: 58ch;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
+.download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 14px 0 0;
+  font-size: 0.9rem;
+}
+
+.download-links a,
+.download-note a {
+  color: var(--ink);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.download-links a:hover,
+.download-note a:hover {
+  color: var(--accent);
 }
 
 .download-action {
@@ -463,21 +509,25 @@ a {
     gap: 16px;
   }
 
-  .steps {
+  .steps,
+  .feature-list {
     grid-template-columns: 1fr;
   }
 
-  .steps li {
+  .steps li,
+  .feature-list li {
     padding: 24px 0;
   }
 
-  .steps li + li {
+  .steps li + li,
+  .feature-list li + li {
     padding-left: 0;
     border-top: 1px solid var(--line);
     border-left: 0;
   }
 
-  .steps h3 {
+  .steps h3,
+  .feature-list h3 {
     margin-top: 14px;
   }
 
@@ -548,5 +598,25 @@ a {
 
   .site-nav a {
     font-size: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand {
+    gap: 6px;
+    font-size: 15px;
+  }
+
+  .brand-mark {
+    width: 20px;
+    height: 20px;
+  }
+
+  .site-nav {
+    gap: 8px;
+  }
+
+  .site-nav a {
+    font-size: 11px;
   }
 }

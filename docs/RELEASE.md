@@ -90,7 +90,7 @@ gh api repos/Ghost-User-LJY/Ghost-User---AI-automatic-Program/releases/latest \
   --jq '{tag: .tag_name, prerelease: .prerelease, assets: [.assets[] | {name, size}]}'
 ```
 
-`latest` 릴리스에 DMG와 `.sha256` 파일이 모두 표시되는지 확인합니다. 체크섬 파일을 내려받아 `shasum -a 256 -c`가 통과하는지도 확인합니다. 랜딩 페이지의 다운로드 버튼은 Releases 페이지로 연결되어 있으므로 릴리스 발행 후 바로 사용할 수 있습니다.
+`latest` 릴리스에 DMG와 `.sha256` 파일이 모두 표시되는지 확인합니다. 체크섬 파일을 내려받아 `shasum -a 256 -c`가 통과하는지도 확인합니다. 랜딩 페이지의 다운로드 버튼은 최신 릴리스의 DMG와 체크섬 파일로 연결되어 있으므로 릴리스 발행 후 바로 사용할 수 있습니다.
 
 ## 7. 랜딩 페이지 배포
 

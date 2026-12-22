@@ -1,29 +1,29 @@
 # Ghost User 작업 인수인계
 
 - 작성일: 2026-12-21
-- 최종 갱신: 2026-12-22 10:04 KST
+- 최종 갱신: 2026-12-22 10:14 KST
 - 목적: 현재 작업 상태, 구현된 기능, 검증 결과, 미완료 작업을 다음 작업자(GPT)에게 전달
 - 프로젝트 경로: `/Users/ijaeyong/Documents/ChatGPT/자동화`
 - GitHub 저장소: `Ghost-User-LJY/Ghost-User---AI-automatic-Program`
 - GitHub Pages: `https://ghost-user-ljy.github.io/Ghost-User---AI-automatic-Program/`
 
-## 1. 현재 상태 요약 (2026-12-22 10:03 KST 기준)
+## 1. 현재 상태 요약 (2026-12-22 10:14 KST 기준)
 
 - 현재 브랜치: `main`
-- 현재 HEAD: `d865d48` (`main...origin/main` 동기화됨)
-- 작업 트리: **깨끗하지 않음 (미커밋 변경 있음)**
-  - 수정 21개, 미추적 5개
-  - 미추적 파일: `HANDOFF.md`, `.github/workflows/unit-tests.yml`, `dashboard/lib/dashboard/dashboard_privacy.dart`, `packaging/macos/privacy_ocr.swift`, `tests/test_privacy_regression.py`
-  - 수정 파일: `DESIGN.md`, `README.md`, `docs/MACOS_INSTALL.md`, `docs/RELEASE.md`, `dashboard/lib/dashboard/dashboard.dart`, `dashboard_actions.dart`, `dashboard_core.dart`, `dashboard_overview.dart`, `dashboard_shell.dart`, `dashboard_workspace.dart`, `dashboard/test/widget_test.dart`, `ghost_user/account_form.py`, `engine.py`, `privacy.py`, `product.py`, `replay.py`, `reports.py`, `server.py`, `packaging/macos/build.sh`, `tests/test_engine.py`, `tests/test_product.py`
-  - `git diff --stat`: 21개 파일, 963줄 추가, 150줄 삭제 (2026-12-22 10:02 기준)
-- 미커밋 변경은 2026-12-21 오후~2026-12-22 10:02 사이에 작성됨. 작업 도중에도 `engine.py`, `replay.py`, `reports.py`, `server.py`, 테스트와 새 워크플로가 계속 갱신되었으므로, 갱신 직전에 `git status`와 `dist` 체크섬을 다시 확인해야 함
-- 로컬 DMG(`dist/macos/release-arm64/`, 2026-12-22 09:55 빌드)는 10:01~10:02의 최신 소스 변경(ANR·로딩 성능 검사, 단위 테스트 워크플로 등)을 포함하지 않음. 릴리스 전에 다시 빌드해야 함
+- 현재 HEAD: `9a239fc` (`Ghost User 자동 QA 및 출시 안정성 강화`), `origin/main`과 동기화되어 원격에 푸시됨
+- 작업 트리: 이 문서와 `docs/releases/v1.0.0.md` 수정 전에는 깨끗했음. 현재는 이 두 문서의 수정만 커밋 전 상태일 수 있으므로 `git status`로 확인 필요
+- GitHub Actions `Ghost User unit tests` run `50941543399`: success (`python` success, `flutter` success)
+- 로컬 DMG(`dist/macos/release-arm64/`, 2026-12-22 10:06 빌드): 38,428,006바이트, SHA-256 `61327ab0f085556f3103b77fdd2413c55d4eea2c7342dc123ed54620c46c65c9`
 - `v1.0.0` GitHub Release와 태그는 **아직 발행되지 않음** (`git tag` 없음, `gh release list` 비어 있음)
-- GitHub Pages는 `d865d48` 기준으로 배포 성공(run `50728251271`, HTTP 200). 미커밋 변경은 아직 Pages와 GitHub에 반영되지 않음
-- 이전에 설계안으로만 정리했던 두 기능은 **코드·대시보드·테스트에 구현됐지만 미커밋 상태**
-  - Gemini 전송 전 화면 미리보기·고정 가리기: 1단계 구현 완료. **매 화면 전송 전 승인(2단계)은 미구현**
-  - 기준 빌드 대비 회귀 비교 자동 요약: 대부분 구현 완료
-- 실행 안정성 보강(미커밋): ANR 감지, 로딩 지속·화면 응답 지연 의심 finding, 성능 확인 이벤트, GitHub Actions 단위 테스트 워크플로 추가
+- GitHub Pages는 `d865d48` 기준 run `50728251271`으로 배포 성공, HTTP 200. `site/`가 변경되지 않아 최신 기능은 랜딩 페이지에 아직 반영되지 않음
+- 구현 완료·커밋됨:
+  - Gemini 전송 전 화면 미리보기·고정 가리기, 로컬 OCR 자동 마스킹
+  - 위험 행동 차단, 손상 보고서 검증·복구
+  - 기준 빌드 대비 회귀 비교 자동 요약·재현 검증
+  - ANR·로딩·응답 지연 탐지
+  - GitHub Actions 단위 테스트 워크플로
+- **화면별 전송 승인 모드는 제거됨** (4.2절 참고)
+- `docs/releases/v1.0.0.md`에 새 기능·검증 내용을 반영함
 - `docs/MACOS_INSTALL.md` 18번째 줄의 OCR 문장을 실제 OCR·fail-closed 동작에 맞게 수정함 (5.3절 참고)
 
 ## 2. 완료된 작업
@@ -42,7 +42,7 @@
 
 ### 2.2 v1.0.0 릴리스 준비
 
-- `docs/releases/v1.0.0.md` 릴리스 노트 작성 (현재 프라이버시·회귀 기능 설명은 없음)
+- `docs/releases/v1.0.0.md` 릴리스 노트 작성 (OCR 마스킹·위험 행동 차단·회귀 비교·ANR/로딩 탐지·CI 자동화·손상 보고서 복구 내용 반영)
 - `docs/RELEASE.md` 릴리스 절차 정리
 - 릴리스 파일 이름 규칙:
   - `Ghost-User-1.0.0-macos-arm64.dmg`
@@ -64,17 +64,17 @@
 
 ### 2.4 macOS DMG 빌드 및 검증 (현재 로컬 결과물)
 
-로컬 결과물 (`dist/macos/release-arm64/`, 2026-12-22 09:55 빌드):
+로컬 결과물 (`dist/macos/release-arm64/`, 2026-12-22 10:06 빌드):
 
 - `Ghost-User-1.0.0-macos-arm64.dmg`
-  - 크기: 38,428,273바이트
+  - 크기: 38,428,006바이트
 - `Ghost-User-1.0.0-macos-arm64.dmg.sha256`
 - `Ghost User.app`
 
-검증 결과 (2026-12-22 09:59 KST 확인):
+검증 결과 (2026-12-22 10:13 KST 확인):
 
-- SHA-256: `805f5bb7e4ba3e3523044cb30226cc31bf0c0545d02a581a6596793734502d2d`
-- `.sha256` 파일 값과 `shasum -a 256` 계산 값 일치
+- SHA-256: `61327ab0f085556f3103b77fdd2413c55d4eea2c7342dc123ed54620c46c65c9`
+- `.sha256` 파일 값과 `shasum -a 256` 계산 값 일치 (`dist/macos/release-arm64/`에서 `shasum -a 256 -c` 실행)
 - `hdiutil verify` VALID
 - `Info.plist`: 버전 `1.0.0`, 빌드 번호 `1` (`dashboard/pubspec.yaml`: `1.0.0+1`)
 - ad hoc 서명 (`Signature=adhoc`, `TeamIdentifier=not set`)
@@ -84,13 +84,13 @@
 
 주의:
 
-- 이전 빌드(2026-12-21)에서 수행한 앱 실행·대시보드 연결·`/api/health`·`/api/state`·`/api/devices`·AXWebArea URL·HTML 보고서 외부 열기 검증은 **2026-12-22 09:55 빌드에 대한 재검증 기록이 아님**
+- 이전 빌드(2026-12-21)에서 수행한 앱 실행·대시보드 연결·`/api/health`·`/api/state`·`/api/devices`·AXWebArea URL·HTML 보고서 외부 열기 검증은 **현재 10:06 빌드에 대한 재검증 기록이 아님**
 - 최신 빌드는 패키징 무결성 검사만 다시 확인함. 릴리스 전에 앱 실행과 주요 기능을 다시 확인해야 함
 - `hdiutil`은 deprecated 경고를 낼 수 있지만 결과는 VALID
 - 이전 확인에서 8765 포트를 다른 Python 프로세스가 사용해 앱이 8767을 사용한 적이 있음. 현재 실행 중인 프로세스와 포트는 보장되지 않음
 - 테스트용 임시 스크린샷은 삭제했고, `~/Downloads/ghost-user-report.html` 테스트 파일은 남아 있을 수 있음
 
-### 2.5 2026-12-21~22 미커밋 구현 내용
+### 2.5 2026-12-21~22 구현 내용 (커밋 9a239fc)
 
 #### 실행 안정성 보강 (2026-12-22 10:01~10:02 추가)
 
@@ -163,8 +163,9 @@
   - `dashboard_workspace.dart`: finding 카드에 `신규`/`지속` 배지 표시, 이벤트 제목에 `privacy_pending`, `privacy_approved`, `performance`, `replay_result`, `notice`, `error` 라벨 추가
   - 제안했던 새 파일 `dashboard_regression.dart`는 만들지 않고 기존 파일에 구현됨
 
-### 2.6 현재 검증 결과 (2026-12-22 10:02 KST)
+### 2.6 현재 검증 결과 (2026-12-22 10:14 KST)
 
+- GitHub Actions `Ghost User unit tests` run `50941543399` (HEAD `9a239fc`, push): **success** (`python` success, `flutter` success)
 - Python 테스트: `python3 -m unittest discover -s tests`
   - 결과: **44개 실행, OK (skipped=1)**, 약 4.3초
   - 파일별 테스트 수: `test_engine.py` 14, `test_privacy_regression.py` 9, `test_product.py` 7, `test_server.py` 3, `test_workflows.py` 11
@@ -179,26 +180,26 @@
 
 ## 3. 아직 남은 릴리스 작업
 
-1. 미커밋 변경 검토 후 사용자가 직접 커밋·푸시
-2. 최신 소스로 DMG 재빌드 (`GHOST_USER_BUILD_PYTHON="$PWD/.build/venv/bin/python" bash packaging/macos/build.sh`). 현재 `dist/`는 2026-12-22 09:55 빌드라 이후 소스 변경을 포함하지 않음. 체크섬·크기도 재빌드 후 다시 기록해야 함
-3. 최신 빌드로 앱 실행 검증
+1. 이 문서와 `docs/releases/v1.0.0.md` 수정분을 사용자가 직접 커밋·푸시
+2. 최신 DMG(2026-12-22 10:06 빌드, 38,428,006바이트, SHA-256 `61327ab0…`)로 최종 스모크 테스트
    - 앱 실행, 대시보드 연결, 내장 서버 `/api/health` (`service: ghost-user`, `adb_available`), `/api/state`, `/api/devices`
    - Gemini 설정의 `화면 미리보기 · 가리기`에서 마스킹된 미리보기 표시·영역 저장
    - `privacy-ocr`가 포함된 번들에서 OCR 실패 시 전체 가림(fail-closed) 동작
    - 회귀 배너·기준 변경·재현 확인·HTML 보고서 외부 열기
    - ANR·로딩 성능 finding과 `performance_check` 이벤트 기록
-4. `docs/releases/v1.0.0.md`에 새 프라이버시·회귀·안정성 기능을 반영할지 결정하고, 필요하면 릴리스 노트 갱신
-5. 사용자가 직접 `v1.0.0` GitHub Release와 태그 생성
-   - 대상: 재빌드한 `dist/macos/release-arm64/Ghost-User-1.0.0-macos-arm64.dmg`와 체크섬 파일
+   - PickWise Gemini 자동 테스트 1회 (화면별 승인 없이 완료되는지 확인)
+3. 사용자가 직접 `v1.0.0` GitHub Release와 태그 생성
+   - 대상: `dist/macos/release-arm64/Ghost-User-1.0.0-macos-arm64.dmg`와 `.sha256` 체크섬 파일
    - 릴리스 노트: `docs/releases/v1.0.0.md`
-6. 릴리스 발행 후 실제 다운로드·체크섬·Gatekeeper 설치 확인
-7. Developer ID 서명·공증은 Apple Developer Program 자격/인증서가 필요해 보류 중
+4. 릴리스 발행 후 실제 다운로드·체크섬·Gatekeeper 설치 확인
+5. Developer ID 서명·공증은 Apple Developer Program 자격/인증서가 필요해 보류 중
    - 현재는 ad hoc 서명 상태
-8. 릴리스 후 `gh api .../releases/latest`로 공개 상태 확인
+6. 릴리스 후 `gh api .../releases/latest`로 공개 상태 확인
+7. (선택) `site/index.html` 랜딩 페이지에 새 기능·릴리스 링크 반영
 
-## 4. 프라이버시 기능 상세와 미구현 항목
+## 4. 프라이버시 기능 상세
 
-### 4.1 구현된 범위 (1단계)
+### 4.1 구현된 범위
 
 - 자동 마스킹(UI 트리 + macOS Vision OCR)과 사용자가 미리보기에서 고정한 가리기 영역을 항상 먼저 합쳐 모든 캡처에 적용
 - 원본 스크린샷은 저장하지 않고, 미리보기 토큰도 180초 임시 메모리 보관만 함
@@ -207,17 +208,17 @@
 - OCR을 사용할 수 없거나 실패하면 전체 화면을 가리는 기존 fail-closed 방식 유지
 - 위험 조작(구매·결제·계정 변경·삭제 등)은 자동 실행 후보에서 제외
 
-### 4.2 미구현: 매 화면 전송 전 승인 (2단계)
+### 4.2 제거됨: 매 화면 전송 전 승인 (2단계)
 
-- 다음은 **아직 구현되지 않음**
-  - 캡처·자동 마스킹 후 `choose_gemini()` 직전에 실행을 일시 정지하고 대시보드에서 추가 영역을 확인·지정한 뒤 `전송`을 눌러야 Gemini를 호출하는 모드
-  - `privacy_pending` 이벤트 발행, `POST /api/privacy/confirm` API, 실행 중 일시정지·승인·가림 영역 API
-  - `explore()`, `replay()`, `account_form.py`의 마지막 검토 호출에 대한 공통 승인 규칙
+- 무인 자동 테스트 목적에 맞게 화면별 전송 승인 모드를 **제거함**
+  - 대시보드의 `매 화면 전송 전 확인` 스위치, `_approveEachScreen`, `showPendingPrivacy()` 없음
+  - 서버의 승인 대기 이벤트 발행, `POST /api/privacy/confirm`, pause/confirm 대기 로직, `PrivacyCancelled` 없음
+  - `Config`에 `privacy_mode` 필드 없음
 - 현재 동작:
-  - `Config`에 `privacy_mode`가 없고, 저장된 레거시 `privacy_mode: "approval"`도 자동 진행으로 무시됨 (`tests/test_privacy_regression.py::test_legacy_approval_configuration_runs_automatically`)
-  - README와 `docs/MACOS_INSTALL.md`도 "별도 화면별 확인 없이 자동 진행"으로 안내
-  - `dashboard_workspace.dart`의 이벤트 제목 매핑에 `privacy_pending` 라벨만 남아 있음 (과거 보고서 표시 호환용)
-- 구현 또는 폐기 여부를 먼저 결정해야 함. 구현한다면 서버 pause/confirm API, 대시보드 미리보기 다이얼로그 재사용, replay·계정 폼 감사 경로, 테스트를 함께 수정해야 함
+  - 모든 캡처에 자동 마스킹·고정 가리기만 적용하고 별도 확인 없이 Gemini 분석과 탐색을 자동 진행
+  - 레거시 `privacy_mode: "approval"` 설정은 `Config.parse()`에서 무시되고 자동 진행됨 (`tests/test_privacy_regression.py::test_legacy_approval_configuration_runs_automatically`)
+  - 과거 보고서 호환을 위해 `reports.py`는 `privacy_mode == "approval"` 조건 비교·경고와 `privacy_approved` 추가 마스킹 비교를 유지하고, `dashboard_workspace.dart`는 `privacy_pending`·`privacy_approved` 이벤트 라벨을 표시함
+  - README와 `docs/MACOS_INSTALL.md`도 별도 화면별 확인 없이 자동 진행으로 안내
 
 ## 5. 회귀 비교 기능 상세
 
@@ -254,10 +255,10 @@
   - `GET /api/doctor` 없음
   - `dashboard_setup_wizard.dart` 없음
   - 기존 ADB/Emulator/AVD/패키지/APK 점검 API 재사용 제안
-- 2순위: Gemini 전송 전 미리보기·마스킹 (1단계 구현, 화면별 승인 2단계 미구현)
-- 3순위: 회귀 비교 자동화 (구현 완료, 미커밋)
+- 2순위: Gemini 전송 전 미리보기·마스킹 (구현 완료, 화면별 승인 모드는 제거됨)
+- 3순위: 회귀 비교 자동화 (구현 완료)
 - 4순위: 실행 안정성·자동 복구 (ANR 감지·로딩 성능 의심 finding은 구현됨, 자동 복구는 미구현)
-- 후순위: CLI/CI, 보존 정책, 플랫폼 확장 (미구현)
+- 후순위: CLI/CI는 구현됨. 보존 정책, 플랫폼 확장, 비용 상한, 업데이트 확인은 미구현
 
 ## 7. 주요 파일 지도
 
@@ -312,12 +313,12 @@
 
 ## 9. 다음 작업자에게 권장하는 순서
 
-1. 먼저 현재 `git status`와 `git log`를 확인해 사용자 또는 다른 작업자가 추가 변경을 했는지 확인
-2. 미커밋 변경을 검토하고 사용자가 커밋·푸시하도록 안내
-3. v1.0.0 GitHub Release 발행 여부 확인
+1. 먼저 현재 `git status`와 `git log`를 확인해 이 문서·릴리스 노트 수정분이 커밋·푸시되었는지 확인
+   - 아직이면 사용자가 커밋·푸시하도록 안내
+2. v1.0.0 GitHub Release 발행 여부 확인
    - 미발행이면 최신 DMG 실행 검증 후 사용자에게 발행·다운로드 검증을 안내
-4. 화면별 전송 승인 모드를 구현할지 폐기할지 사용자와 결정
-   - 구현 시: 서버 pause/confirm API → `explore()`/`replay()`/`account_form.py` 공통 승인 지점 → 대시보드 미리보기 재사용 → 테스트 순서
-5. 구현 요청이 있으면 나머지 미구현 항목(환경 진단 마법사 등) 우선순위를 확인
-6. 각 구현 후 `python3 -m unittest discover -s tests`, `cd dashboard && dart analyze lib test`, `cd dashboard && flutter test`를 실행하고 결과를 기록
-7. 설계만 요청받은 경우에는 계속 코드 수정 없이 제안과 영향 범위만 정리
+3. (선택) `site/index.html`에 새 기능·릴리스 링크 반영 여부 확인
+4. 구현 요청이 있으면 나머지 미구현 항목(환경 진단 마법사, 보존 정책, 비용 상한, 업데이트 확인, 자동 복구 등) 우선순위를 확인
+   - 화면별 전송 승인 모드는 제거됨. 다시 요청받지 않는 한 구현하지 않음
+5. 각 구현 후 `python3 -m unittest discover -s tests`, `cd dashboard && dart analyze lib test`, `cd dashboard && flutter test`를 실행하고 결과를 기록
+6. 설계만 요청받은 경우에는 계속 코드 수정 없이 제안과 영향 범위만 정리
