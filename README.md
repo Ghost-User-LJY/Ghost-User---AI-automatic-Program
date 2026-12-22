@@ -87,10 +87,8 @@ flutter test
 
 ## 문서
 
-- [제품화 및 기능 상세](docs/PRODUCTIZATION.md)
 - [macOS 설치와 빌드](docs/MACOS_INSTALL.md)
 - [릴리스 절차](docs/RELEASE.md)
-- [디자인 시스템](DESIGN.md)
 
 ## 라이선스
 

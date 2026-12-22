@@ -69,7 +69,7 @@ def crash_signature(evidence):
 
 COMPARE_FIELDS = {"package": "", "scenario": "general", "profile": "normal", "goal": "",
                   "mode": "local", "quality": "fast", "persona": "curious", "max_steps": 10,
-                  "mask_regions": [], "privacy_mode": "automatic"}
+                  "mask_regions": [], "privacy_mode": "automatic", "platform": "android"}
 
 
 def build_identity(report):
@@ -79,12 +79,19 @@ def build_identity(report):
             str(build.get("apkDigest") or build.get("lastUpdateTime") or ""), str(label))
 
 
+def _device_identity(device):
+    # Reports created before platform-aware drivers have no device.platform field.
+    identity = dict(device)
+    identity.setdefault("platform", "android")
+    return identity
+
+
 def condition_differences(base, current, *, replay=False):
     left, right = base.get("config") or {}, current.get("config") or {}
     differences = [key for key, default in COMPARE_FIELDS.items()
                    if (not replay or key != "max_steps") and json.dumps(left.get(key, default), sort_keys=True) != json.dumps(right.get(key, default), sort_keys=True)]
     if base.get("device") and current.get("device"):
-        if base["device"] != current["device"]:
+        if _device_identity(base["device"]) != _device_identity(current["device"]):
             differences.append("device")
     elif left.get("serial") and right.get("serial") and left["serial"] != right["serial"]:
         differences.append("serial")

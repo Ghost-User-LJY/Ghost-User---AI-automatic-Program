@@ -22,9 +22,11 @@ from threading import Event
 from typing import Callable
 from .privacy import mask_image, normalized_regions, pixel_regions, overlaps_region, redact_text, text_regions, PRIVATE_FIELD
 from .reports import crash_signature
+from .drivers import (AndroidDriver, DeviceDriver, SERIAL, SUPPORTED_PLATFORMS,
+                      adb, adb_path, create_driver, devices)
 
+Android = AndroidDriver
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
-SERIAL = re.compile(r"emulator-\d+")
 PERSONAS = {"curious", "impatient", "beginner"}
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 SEARCH_PROBES = ("ghostuser", "ghostuser-no-match", "")
@@ -161,51 +163,6 @@ PROFILES = {"normal", "compact", "large_text", "offline"}
 
 
 
-def adb_path() -> str:
-    sdk_roots = [
-        os.environ.get("ANDROID_HOME"),
-        os.environ.get("ANDROID_SDK_ROOT"),
-        str(Path.home() / "Library/Android/sdk"),
-        str(Path.home() / "Android/Sdk"),
-    ]
-    candidates = [
-        os.environ.get("ADB_PATH"),
-        shutil.which("adb"),
-        *(str(Path(root) / "platform-tools/adb") for root in sdk_roots if root),
-        "/opt/homebrew/bin/adb",
-        "/usr/local/bin/adb",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    raise RuntimeError("ADB를 찾을 수 없습니다. Android Studio SDK Manager에서 Platform-Tools를 설치하세요.")
-
-
-def adb(*args: str, serial: str | None = None, timeout: int = 30) -> bytes:
-    command = [adb_path()]
-    if serial:
-        command += ["-s", serial]
-    try:
-        result = subprocess.run(
-            command + list(args), capture_output=True, timeout=timeout, check=False
-        )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"ADB 명령 제한 시간 초과 ({timeout}초)") from None
-    if result.returncode:
-        raise RuntimeError(result.stderr.decode(errors="replace").strip() or "ADB 명령 실패")
-    return result.stdout
-
-
-def devices() -> list[str]:
-    return [
-        fields[0]
-        for line in adb("devices").decode().splitlines()
-        if len(fields := line.split()) >= 2
-        and SERIAL.fullmatch(fields[0])
-        and fields[1] == "device"
-    ]
-
-
 @dataclass(frozen=True)
 class Element:
     id: int
@@ -270,6 +227,11 @@ class Config:
     goal: str = ""
     project: str = ""
     mask_regions: tuple[tuple[int, int, int, int], ...] = ()
+    platform: str = "android"
+
+    @property
+    def device_id(self) -> str:
+        return self.serial
 
     @classmethod
     def parse(cls, raw: dict) -> Config:
@@ -282,7 +244,10 @@ class Config:
         goal = raw.get("goal", "")
         project = raw.get("project", "")
         masks = normalized_regions(raw.get("mask_regions", []))
+        platform = raw.get("platform", "android")
         # Legacy saved configurations may contain privacy_mode. All captures now use automatic masking.
+        if not isinstance(platform, str) or platform not in SUPPORTED_PLATFORMS:
+            raise ValueError("지원하지 않는 기기 플랫폼입니다.")
         if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
             raise ValueError("Android 에뮬레이터를 선택하세요.")
         if not isinstance(package, str) or not PACKAGE.fullmatch(package):
@@ -305,7 +270,8 @@ class Config:
             raise ValueError("탐색 횟수는 1~100 사이여야 합니다.")
         if mode == "gemini" and not os.getenv("GEMINI_API_KEY"):
             raise ValueError("서버의 GEMINI_API_KEY 환경 변수가 필요합니다.")
-        return cls(serial, package, mode, persona, steps, scenario, profile, quality, build_label, goal.strip(), project.strip(), masks)
+        return cls(serial, package, mode, persona, steps, scenario, profile, quality,
+                   build_label, goal.strip(), project.strip(), masks, platform)
 
 
 def checkpoints_for(config):
@@ -422,134 +388,8 @@ def parse_screen(png: bytes, xml: bytes, package: str, mask_regions=(), *, scan_
     return Screen(mask_image(png, width, height, regions), width, height, elements, signature, tuple(texts), tuple(selected_labels), loading)
 
 
-class Android:
-    def __init__(self, config: Config):
-        self.config = config
-
-    def call(self, *args: str, timeout: int = 30) -> bytes:
-        return adb(*args, serial=self.config.serial, timeout=timeout)
-
-    def launch(self):
-        if self.config.serial not in devices():
-            raise RuntimeError("에뮬레이터 연결이 끊겼습니다.")
-        if not self.call("shell", "pm", "path", self.config.package).strip():
-            raise RuntimeError("대상 앱이 설치되어 있지 않습니다.")
-        try:
-            response = self.call("shell", "monkey", "-p", self.config.package,
-                                 "-c", "android.intent.category.LAUNCHER", "1").decode()
-        except RuntimeError:
-            response = ""
-        if "Events injected: 1" not in response:
-            # New AVDs may reject Monkey when they expose no physical system keys.
-            resolved = self.call("shell", "cmd", "package", "resolve-activity", "--brief",
-                                 "-a", "android.intent.action.MAIN", "-c",
-                                 "android.intent.category.LAUNCHER", self.config.package).decode().splitlines()
-            component = next((line.strip() for line in reversed(resolved)
-                              if line.strip().startswith(self.config.package + "/")), None)
-            if not component:
-                raise RuntimeError("대상 앱의 런처 Activity를 찾을 수 없습니다.")
-            self.call("shell", "am", "start", "-W", "-n", component)
-        time.sleep(1.5)
-
-    def foreground(self) -> bool:
-        info = self.call("shell", "dumpsys", "activity", "activities").decode(errors="replace")
-        for line in info.splitlines():
-            if re.search(r"(?:topResumedActivity|mResumedActivity)[:=]", line):
-                if re.search(r"\b" + re.escape(self.config.package) + r"/", line):
-                    return True
-        return False
-
-    def capture(self, *, scan_pixels=True) -> Screen:
-        path = "/sdcard/ghost-user-window.xml"
-        last_error = None
-        for attempt in range(3):
-            try:
-                xml = self.call("exec-out", f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}; result=$?; rm -f {path}; exit $result", timeout=25)
-                if not xml.lstrip().startswith(b"<?xml"):
-                    raise RuntimeError("UI Automator가 유효한 XML을 반환하지 않았습니다.")
-                png = self.call("exec-out", "screencap", "-p")
-                screen = parse_screen(png, xml, self.config.package, self.config.mask_regions, scan_pixels=scan_pixels)
-                break
-            except (RuntimeError, ET.ParseError) as error:
-                last_error = error
-                if attempt < 2:
-                    time.sleep(1.2 * (attempt + 1))
-        else:
-            raise RuntimeError(f"UI 트리 수집 실패 (3회 재시도): {last_error}")
-        return screen
-
-    def act(self, screen: Screen, action: Action):
-        if not self.foreground():
-            raise RuntimeError("대상 앱이 포그라운드에 있지 않습니다.")
-        if action.kind == "back":
-            self.call("shell", "input", "keyevent", "4")
-            return
-        element = next((item for item in screen.elements if item.id == action.element), None)
-        if element is None:
-            raise ValueError("존재하지 않는 UI 요소입니다.")
-        if element.kind != "scroll" and dangerous_action(element.label):
-            raise ValueError("위험한 행동은 자동 실행하지 않습니다.")
-        if action.kind in {"scroll", "scroll_up"} and element.kind == "scroll":
-            offset = screen.height // 4
-            end_y = min(screen.height - 1, element.y + offset) if action.kind == "scroll_up" else max(0, element.y - offset)
-            self.call("shell", "input", "swipe", str(element.x), str(element.y),
-                      str(element.x), str(end_y), "400")
-        elif action.kind == "search" and element.kind == "search" and action.text in SEARCH_INPUTS:
-            clear = next((item for item in screen.elements if item.kind == "tap"
-                          and SEARCH_CLEAR_PATTERN.search(item.label)), None)
-            if clear is not None and element.label in SEARCH_INPUTS and element.label:
-                self.call("shell", "input", "tap", str(clear.x), str(clear.y))
-                if not action.text:
-                    return
-            self.call("shell", "input", "tap", str(element.x), str(element.y))
-            if not self.foreground():
-                raise RuntimeError("검색 입력 대상 앱이 포그라운드를 벗어났습니다.")
-            time.sleep(0.35)
-            # Flutter text fields may ignore an injected Ctrl+A. Move to the end
-            # and delete the visible field contents before typing the next query.
-            if clear is None and not SEARCH_HINT_PATTERN.search(element.label):
-                self.call("shell", "input", "keyevent", "123")
-                self.call("shell", "input", "keyevent", *("67" for _ in element.label))
-            if len(action.text) > 24:
-                # Slow emulators may lose rapidly injected keystrokes during rebuilds.
-                for offset in range(0, len(action.text), 6):
-                    self.call("shell", "input", "text", action.text[offset:offset + 6])
-                    time.sleep(0.18)
-            elif action.text:
-                self.call("shell", "input", "text", action.text)
-            self.call("shell", "input", "keyevent", "66")
-        elif action.kind in {"tap", "double_tap"} and element.kind == "tap":
-            self.call("shell", "input", "tap", str(element.x), str(element.y))
-            if action.kind == "double_tap" and self.foreground():
-                current = self.capture()
-                if any(item.kind == "tap" and item.label == element.label
-                       and (item.x, item.y) == (element.x, element.y) for item in current.elements):
-                    self.call("shell", "input", "tap", str(element.x), str(element.y))
-        else:
-            raise ValueError("UI 요소와 행동이 일치하지 않습니다.")
-
-    def crashes(self) -> dict[str, str]:
-        output = self.call("logcat", "-b", "crash", "-d", "-v", "threadtime").decode(errors="replace")
-        events = {}
-        for block in re.split(r"(?=^.*FATAL EXCEPTION:)", output, flags=re.MULTILINE):
-            if "FATAL EXCEPTION:" in block and re.search(
-                r"Process:\s*" + re.escape(self.config.package) + r"(?=,|:)", block
-            ):
-                fingerprint = hashlib.sha256(block.splitlines()[0].encode()).hexdigest()
-                events[fingerprint] = redact_text(block[:10000])
-        # Android activity manager emits confirmed ANRs in the events buffer.
-        try:
-            anrs = self.call("logcat", "-b", "events", "-d", "-v", "threadtime", "-s", "am_anr:I").decode(errors="replace")
-        except (RuntimeError, OSError):
-            anrs = ""
-        for line in anrs.splitlines():
-            if re.search(r"am_anr\s*:\s*\[\d+,\d+," + re.escape(self.config.package) + r"(?:,|\])", line):
-                events[hashlib.sha256(line.encode()).hexdigest()] = "ANR: " + redact_text(line)
-        return events
-
-
-def report_failures(android, baseline, directory, publish, history, step, screenshot=None):
-    failures = {key: value for key, value in android.crashes().items() if key not in baseline}
+def report_failures(driver: DeviceDriver, baseline, directory, publish, history, step, screenshot=None):
+    failures = {key: value for key, value in driver.crashes().items() if key not in baseline}
     if not failures:
         return []
     evidence = "\n".join(failures.values())
@@ -577,7 +417,7 @@ LOADING_DELAY_SECONDS = 5
 LOADING_TIMEOUT_SECONDS = 15
 
 
-def settle_loading(android, screen, stop, started=None):
+def settle_loading(driver: DeviceDriver, screen, stop, started=None):
     """Wait only after an observed loading indicator; never count AI decision time."""
     if not screen.loading:
         return screen, 0
@@ -586,11 +426,11 @@ def settle_loading(android, screen, stop, started=None):
     while screen.loading and not stop.is_set() and time.monotonic() - started < LOADING_TIMEOUT_SECONDS:
         if stop.wait(1):
             break
-        screen = android.capture(scan_pixels=False)
+        screen = driver.capture(scan_pixels=False)
     wait_ms = round((time.monotonic() - started) * 1000)
     if stop.is_set():
         return safe_screen, 0
-    return android.capture(), wait_ms
+    return driver.capture(), wait_ms
 
 
 def loading_finding(screen, wait_ms, history, screenshot):
@@ -694,7 +534,7 @@ def search_input_matches(screen: Screen, history: list[dict]) -> bool:
     return field is not None and is_search_field_label(field)
 
 
-def verify_search_input(android, screen, history, config, stop, publish, directory, number):
+def verify_search_input(driver: DeviceDriver, screen, history, config, stop, publish, directory, number):
     if not SCENARIOS[config.scenario].search_probes or search_input_matches(screen, history):
         return screen, True
     field = next((element for element in screen.elements if element.kind == "search"), None)
@@ -705,11 +545,11 @@ def verify_search_input(android, screen, history, config, stop, publish, directo
     publish({"type": "notice", "message": "검색어 입력 불일치로 동일 입력을 재시도합니다.",
              "screenshot": filename, "step": number - 1})
     action = Action("search", field.id, text=history[-1].get("text", ""))
-    android.act(screen, action)
+    driver.act(screen, action)
     stop.wait(1.2)
-    if stop.is_set() or not android.foreground():
+    if stop.is_set() or not driver.foreground():
         return screen, False
-    screen = android.capture()
+    screen = driver.capture()
     matched = search_input_matches(screen, history)
     if not matched:
         publish({"type": "notice", "message": "검색 입력 결과를 확인하지 못해 해당 기능 판정은 보류합니다."})
@@ -917,11 +757,12 @@ def choose_gemini(screen: Screen, config: Config, attempted: set[tuple], history
 
 
 def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dict], None],
-            android: Android | None = None):
-    android = android or Android(config)
-    baseline = set(android.crashes())
+            driver: DeviceDriver | None = None, *, android: DeviceDriver | None = None):
+    # `android` is the legacy keyword for callers written before the driver boundary.
+    driver = driver or android or create_driver(config)
+    baseline = set(driver.crashes())
     launch_started = time.monotonic()
-    android.launch()
+    driver.launch()
     attempted = set()
     screens = set()
     history = []
@@ -935,19 +776,19 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
     for number in range(1, iterations + 1):
         if stop.is_set():
             break
-        if not android.foreground():
-            if not report_failures(android, baseline, directory, publish, history, number - 1, previous_filename):
+        if not driver.foreground():
+            if not report_failures(driver, baseline, directory, publish, history, number - 1, previous_filename):
                 publish({"type": "notice", "message": "대상 앱을 벗어나 탐색을 종료합니다."})
             break
         capture_started = time.monotonic()
         try:
-            screen = android.capture()
-            screen, loading_ms = settle_loading(android, screen, stop)
+            screen = driver.capture()
+            screen, loading_ms = settle_loading(driver, screen, stop)
         except RuntimeError:
-            if report_failures(android, baseline, directory, publish, history, number - 1, previous_filename):
+            if report_failures(driver, baseline, directory, publish, history, number - 1, previous_filename):
                 break
             raise
-        screen, input_verified = verify_search_input(android, screen, history, config, stop, publish, directory, number)
+        screen, input_verified = verify_search_input(driver, screen, history, config, stop, publish, directory, number)
         if stop.is_set():
             break
         capture_ms = round((time.monotonic() - capture_started) * 1000)
@@ -957,7 +798,7 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
         screenshot = f"step-{number:03}.png"
         (directory / screenshot).write_bytes(screen.png)
         if loading_ms:
-            if report_failures(android, baseline, directory, publish, history, number - 1, screenshot):
+            if report_failures(driver, baseline, directory, publish, history, number - 1, screenshot):
                 break
             finding = loading_finding(screen, loading_ms, history, screenshot)
             if finding:
@@ -1008,7 +849,7 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
             action = choose_local(screen, config.persona, attempted)
         if stop.is_set() or audit_only or action.kind == "stop":
             if not stop.is_set():
-                report_failures(android, baseline, directory, publish, history, number - 1, screenshot)
+                report_failures(driver, baseline, directory, publish, history, number - 1, screenshot)
             break
         target = next((item for item in screen.elements if item.id == action.element), None)
         event = {"type": "step", "number": number, "screenshot": screenshot,
@@ -1020,8 +861,8 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
                         ("number", "kind", "reason", "screen", "target", "text", "expected", "width", "height")})
         attempted.add(action_key(screen, action))
         action_started = time.monotonic()
-        android.act(screen, action)
+        driver.act(screen, action)
         previous, previous_filename = screen, screenshot
         stop.wait(0.65 if config.quality == "fast" else 1.5)
-        if report_failures(android, baseline, directory, publish, history, number, screenshot):
+        if report_failures(driver, baseline, directory, publish, history, number, screenshot):
             break

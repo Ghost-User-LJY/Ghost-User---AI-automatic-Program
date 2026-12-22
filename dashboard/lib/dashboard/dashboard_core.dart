@@ -10,7 +10,7 @@ mixin _DashboardCore on State<Dashboard> {
   final _project = TextEditingController();
   final _historySearch = TextEditingController();
   final _zoomController = TransformationController();
-  final _client = http.Client();
+  late final http.Client _client;
   final Set<String> _selectedDevices = {};
   final Map<String, String> _verifiedPackages = {};
   List<String> _devices = [];
@@ -20,7 +20,7 @@ mixin _DashboardCore on State<Dashboard> {
   Timer? _timer;
   Timer? _clickPreviewTimer;
   Object? _clickPreviewRun;
-  String? _runId, _error, _connectionError;
+  String? _runId, _error, _connectionError, _startingAvdName;
   VoidCallback? _retryAction;
   bool _hydrated = false;
   String _mode = 'gemini',
@@ -109,6 +109,7 @@ mixin _DashboardCore on State<Dashboard> {
   Future<Map<String, dynamic>> request(
     String path, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 40),
   }) async {
     final response =
         await (body == null
@@ -118,7 +119,7 @@ mixin _DashboardCore on State<Dashboard> {
                     headers: {'Content-Type': 'application/json'},
                     body: jsonEncode(body),
                   ))
-            .timeout(const Duration(seconds: 40));
+            .timeout(timeout);
     return _decodeResponse(response);
   }
 
@@ -207,6 +208,7 @@ mixin _DashboardCore on State<Dashboard> {
   @override
   void initState() {
     super.initState();
+    _client = widget.client ?? http.Client();
     final setup = Uri.base.queryParameters;
     if (setup['package']?.isNotEmpty == true) {
       _package.text = setup['package']!;

@@ -23,6 +23,7 @@ part 'dashboard_shell.dart';
 part 'dashboard_workspace.dart';
 
 const _clickPreviewDuration = Duration(milliseconds: 1400);
+const _avdBootTimeout = Duration(minutes: 4);
 
 const _scenarios = {
   'custom': '사용자 지정 시나리오',
@@ -95,9 +96,10 @@ const _navigation = [
 ];
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key, this.onToggleTheme});
+  const Dashboard({super.key, this.onToggleTheme, this.client});
 
   final void Function(Brightness currentBrightness)? onToggleTheme;
+  final http.Client? client;
 
   @override
   State<Dashboard> createState() => _DashboardState();

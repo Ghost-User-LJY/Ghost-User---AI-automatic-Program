@@ -6,7 +6,8 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from .engine import Action, Android, Config, SCENARIOS, Screen, choose_gemini, describes_success, search_checks, report_failures, settle_loading, loading_finding
+from .drivers import DeviceDriver, create_driver
+from .engine import Action, Config, SCENARIOS, Screen, choose_gemini, describes_success, search_checks, report_failures, settle_loading, loading_finding
 from .reports import crash_signature, finding_key
 
 
@@ -56,10 +57,10 @@ def resolve_action(screen: Screen, recorded: dict) -> Action:
 
 
 def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict], None],
-           source: dict, finding_index: int | None = None, android: Android | None = None):
-    android = android or Android(config)
+           source: dict, finding_index: int | None = None, driver: DeviceDriver | None = None):
+    driver = driver or create_driver(config)
     actions = recorded_actions(source, finding_index)
-    baseline = set(android.crashes())
+    baseline = set(driver.crashes())
     source_findings = [event for event in source.get("events", []) if event.get("type") == "finding"]
     expected_findings = ([source_findings[finding_index]] if finding_index is not None else source_findings)
     expected_keys = {finding_key(event) for event in expected_findings}
@@ -67,18 +68,18 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
     repeated_behaviors = set()
     history = []
     # Replay starts from the launcher, not the screen left by a previous run.
-    android.call("shell", "am", "force-stop", config.package)
-    android.launch()
-    if not android.foreground():
+    driver.reset_app()
+    driver.launch()
+    if not driver.foreground():
         raise ReplayMismatch("대상 앱이 열리지 않았습니다.")
-    screen = android.capture()
+    screen = driver.capture()
     (directory / "step-001.png").write_bytes(screen.png)
     attempted = set()
     completed_checks = set()
     for number, recorded in enumerate(actions, 1):
         if stop.is_set():
             break
-        if not android.foreground():
+        if not driver.foreground():
             raise ReplayMismatch("재현 도중 대상 앱을 벗어났습니다.")
         action = resolve_action(screen, recorded)
         target = next((element for element in screen.elements if element.id == action.element), None)
@@ -88,19 +89,19 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
                  **asdict(action)}
         publish(event)
         history.append(event)
-        android.act(screen, action)
+        driver.act(screen, action)
         stop.wait(0.65 if config.quality == "fast" else 1.5)
-        failures = report_failures(android, baseline, directory, publish, history, number, event["screenshot"])
+        failures = report_failures(driver, baseline, directory, publish, history, number, event["screenshot"])
         if failures:
             repeated.update(finding_key(finding) for finding in failures)
             break
-        if not android.foreground():
+        if not driver.foreground():
             raise ReplayMismatch("재현 도중 대상 앱을 벗어났습니다.")
         try:
-            after = android.capture()
-            after, loading_ms = settle_loading(android, after, stop)
+            after = driver.capture()
+            after, loading_ms = settle_loading(driver, after, stop)
         except RuntimeError:
-            failures = report_failures(android, baseline, directory, publish, history, number, event["screenshot"])
+            failures = report_failures(driver, baseline, directory, publish, history, number, event["screenshot"])
             if failures:
                 repeated.update(finding_key(finding) for finding in failures)
                 break
@@ -111,7 +112,7 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
         (directory / filename).write_bytes(after.png)
         publish({"type": "performance_check", "step": number, "loading": after.loading, "wait_ms": loading_ms})
         if loading_ms:
-            failures = report_failures(android, baseline, directory, publish, history, number, filename)
+            failures = report_failures(driver, baseline, directory, publish, history, number, filename)
             if failures:
                 repeated.update(finding_key(finding) for finding in failures)
                 break

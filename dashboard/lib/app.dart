@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import 'dashboard/dashboard.dart';
 import 'theme/ghost_theme.dart';
 import 'theme_storage.dart';
 
 class GhostUserApp extends StatefulWidget {
-  const GhostUserApp({super.key});
+  const GhostUserApp({super.key, this.client});
+
+  final http.Client? client;
 
   @override
   State<GhostUserApp> createState() => _GhostUserAppState();
@@ -147,6 +150,6 @@ class _GhostUserAppState extends State<GhostUserApp> {
     themeMode: _themeMode,
     theme: _theme(Brightness.light, GhostPalette.light),
     darkTheme: _theme(Brightness.dark, GhostPalette.dark),
-    home: Dashboard(onToggleTheme: _toggleTheme),
+    home: Dashboard(onToggleTheme: _toggleTheme, client: widget.client),
   );
 }

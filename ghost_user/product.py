@@ -1,37 +1,88 @@
 """Local installation, diagnostic and export operations."""
 import json
 import re
+import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import urllib.error
 import urllib.request
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from .engine import PACKAGE, adb, adb_path, devices
+from .drivers import adb, android_sdk_root, devices
+from .engine import PACKAGE
 from .reports import validate_report
+
+BOOT_TIMEOUT_SECONDS = 180
+BOOT_POLL_SECONDS = 1.0
 
 
 def emulator_path():
-    path = Path(adb_path()).resolve().parent.parent / "emulator" / "emulator"
+    path = android_sdk_root() / "emulator" / "emulator"
     if not path.is_file():
         raise ValueError("Android SDK Manager에서 Android Emulator를 설치하세요.")
     return path
 
 
 def available_avds():
-    result = subprocess.run([str(emulator_path()), "-list-avds"], capture_output=True, text=True, timeout=15, check=True)
+    try:
+        result = subprocess.run([str(emulator_path()), "-list-avds"], capture_output=True, text=True, timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("Android 가상 기기 목록을 불러오지 못했습니다.") from error
     return [line.strip() for line in result.stdout.splitlines() if re.fullmatch(r"[A-Za-z0-9_.-]+", line.strip())]
 
 
+def _port_is_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+        return True
+
+
+def _free_emulator_port():
+    used = {int(match[1]) for serial in devices()
+            if (match := re.fullmatch(r"emulator-(\d+)", serial))}
+    for port in range(5554, 5684, 2):
+        if port not in used and _port_is_free(port) and _port_is_free(port + 1):
+            return port
+    raise RuntimeError("사용 가능한 Android 에뮬레이터 포트가 없습니다. 실행 중인 가상 기기를 닫으세요.")
+
+
+def wait_for_boot(serial, process, timeout=BOOT_TIMEOUT_SECONDS):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("Android 가상 기기 프로세스가 종료되었습니다. AVD 설정을 확인하세요.")
+        if serial in devices():
+            try:
+                completed = adb("shell", "getprop", "sys.boot_completed", serial=serial, timeout=10).decode(errors="replace").strip()
+            except (RuntimeError, OSError):
+                completed = ""
+            if completed == "1":
+                return serial
+        time.sleep(BOOT_POLL_SECONDS)
+    raise RuntimeError(f"가상 기기 부팅 완료 대기 시간이 초과되었습니다. 연결을 새로고침해 {serial}을 확인하세요.")
+
+
 def start_avd(name):
-    if name not in available_avds():
+    if not isinstance(name, str) or name not in available_avds():
         raise ValueError("설치된 Android 가상 기기를 선택하세요.")
-    subprocess.Popen([str(emulator_path()), "-avd", name, "-no-snapshot-save"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    executable = emulator_path()
+    port = _free_emulator_port()
+    serial = f"emulator-{port}"
+    try:
+        process = subprocess.Popen([str(executable), "-avd", name, "-port", str(port), "-no-snapshot-save"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        raise RuntimeError("Android 에뮬레이터를 실행하지 못했습니다. AVD 설정을 확인하세요.") from error
+    wait_for_boot(serial, process)
+    return {"started": True, "name": name, "serial": serial, "booted": True}
 
 
 def package_installed(serial, package):
@@ -42,7 +93,7 @@ def package_installed(serial, package):
 
 
 def inspect_apk(path):
-    sdk = Path(adb_path()).resolve().parent.parent
+    sdk = android_sdk_root()
     candidates = sorted((sdk / "build-tools").glob("*/aapt"), reverse=True)
     if not candidates:
         raise ValueError("Android SDK Manager에서 Build-Tools를 설치하세요.")

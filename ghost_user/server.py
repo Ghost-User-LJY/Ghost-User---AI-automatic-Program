@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import hashlib
-import shlex
 import mimetypes
 import os
 import re
@@ -24,8 +22,8 @@ from zipfile import BadZipFile
 
 from .device_lease import DeviceLease
 from .credentials import KeychainError, forget_credentials, load_credentials, save_credentials
-from .engine import Android, DEFAULT_GEMINI_MODEL, Config, adb, adb_path, checkpoints_for, devices, explore
-from .environments import environment
+from .drivers import adb, adb_path, create_driver, devices
+from .engine import DEFAULT_GEMINI_MODEL, Config, checkpoints_for, explore
 from .replay import ReplayMismatch, recorded_actions, replay
 from .reports import aggregate_findings, compare_reports, html_report, issue_draft, read_report, select_baseline, summary
 from .product import available_avds, export_run, import_run, inspect_apk, package_installed, start_avd, suggest_goals, test_gemini
@@ -158,7 +156,7 @@ class Session:
         if not configs or len(configs) > 4:
             raise ValueError("한 번에 최대 4개 에뮬레이터를 선택하세요.")
         with self.lock:
-            serials = [config.serial for config in configs]
+            serials = [config.device_id for config in configs]
             if len(serials) != len(set(serials)):
                 raise ValueError("같은 에뮬레이터를 중복 선택할 수 없습니다.")
             connected = devices()
@@ -187,7 +185,7 @@ class Session:
                           "checkpoints": checkpoints_for(config),
                           "started_at": datetime.now(timezone.utc).isoformat(), "events": []}
                 self.report = self.reports[run_id] = report
-                self.active[config.serial] = (run_id, stop, lease)
+                self.active[config.device_id] = (run_id, stop, lease)
                 self.save(directory, report)
                 created.append((config, directory, report, stop, lease))
             for config, directory, report, stop, lease in created:
@@ -217,10 +215,10 @@ class Session:
                                "persona": "curious", "max_steps": 1})
         lease = DeviceLease(config.serial)
         try:
-            android = Android(config)
-            with environment(android, config.profile, lambda _: None):
-                android.launch()
-                return self._store_preview(android.capture())
+            driver = create_driver(config)
+            with driver.environment(config.profile, lambda _: None):
+                driver.launch()
+                return self._store_preview(driver.capture())
         finally:
             lease.release()
 
@@ -245,48 +243,29 @@ class Session:
                 report["events"].append(event)
                 self.save(directory, report)
 
-        android = Android(config)
+        driver = create_driver(config)
         try:
-            metadata = android.call("shell", "dumpsys", "package", config.package).decode(errors="replace")
-            build = {}
-            for key in ("versionName", "versionCode", "lastUpdateTime"):
-                match = re.search(r"\b" + key + r"=([^\n]+)", metadata)
-                if match:
-                    build[key] = match[1].strip()
-            try:
-                paths = [line.removeprefix("package:") for line in android.call("shell", "pm", "path", config.package).decode().splitlines()
-                         if line.startswith("package:")]
-                if paths:
-                    output = android.call("shell", "sha256sum", *(shlex.quote(path) for path in paths), timeout=60).decode()
-                    hashes = re.findall(r"^([a-fA-F0-9]{64})\s", output, re.MULTILINE)
-                    if len(hashes) == len(paths):
-                        build["apkDigest"] = hashlib.sha256("".join(sorted(hashes)).encode()).hexdigest()
-            except (RuntimeError, OSError, UnicodeError):
-                pass
+            build = driver.build_info()
             if config.build_label:
                 build["label"] = config.build_label
             with self.lock:
                 report["build"] = build
                 self.save(directory, report)
             try:
-                report["device"] = {"model": android.call("shell", "getprop", "ro.product.model").decode().strip(),
-                                    "android": android.call("shell", "getprop", "ro.build.version.release").decode().strip(),
-                                    "size": android.call("shell", "wm", "size").decode().strip(),
-                                    "density": android.call("shell", "wm", "density").decode().strip()}
+                report["device"] = driver.device_info()
             except (RuntimeError, OSError, UnicodeError):
                 pass
-            with environment(android, config.profile, publish):
+            with driver.environment(config.profile, publish):
                 if source:
-                    replay(config, directory, stop, publish, source, finding_index, android)
+                    replay(config, directory, stop, publish, source, finding_index, driver)
                 else:
-                    explore(config, directory, stop, publish, android)
+                    explore(config, directory, stop, publish, driver)
             status = "stopped" if stop.is_set() else "completed"
             if not stop.is_set():
                 try:
-                    memory = android.call("shell", "dumpsys", "meminfo", config.package).decode(errors="replace")
-                    match = re.search(r"TOTAL PSS:\s*(\d+)", memory)
-                    if match:
-                        publish({"type": "performance", "pss_kb": int(match[1]), "message": "테스트 종료 시점 앱 PSS 메모리"})
+                    memory = driver.memory_usage()
+                    if memory is not None:
+                        publish({"type": "performance", "pss_kb": memory, "message": "테스트 종료 시점 앱 PSS 메모리"})
                 except (RuntimeError, OSError):
                     pass
         except ReplayMismatch as error:
@@ -300,7 +279,7 @@ class Session:
                 report["status"] = status
                 report["finished_at"] = datetime.now(timezone.utc).isoformat()
                 report["duration_ms"] = round((time.monotonic() - began) * 1000)
-                self.active.pop(config.serial, None)
+                self.active.pop(config.device_id, None)
                 lease.release()
                 self.save(directory, report)
                 if status == "completed" and not report.get("replay_of"):
@@ -524,8 +503,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/projects":
                 return self.json({"projects": SESSION.save_project(Config.parse(payload))})
             if self.path == "/api/avds/start":
-                start_avd(payload.get("name"))
-                return self.json({"started": True}, 202)
+                return self.json(start_avd(payload.get("name")), 202)
             if self.path == "/api/suggestions":
                 return self.json({"goals": suggest_goals(os.getenv("GEMINI_API_KEY"), os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL), payload.get("description"))})
             if self.path == "/api/findings/triage":

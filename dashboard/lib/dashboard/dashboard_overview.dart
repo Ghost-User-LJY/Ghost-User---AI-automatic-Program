@@ -332,6 +332,7 @@ mixin _DashboardOverview on _DashboardCore {
   }
 
   Future<void> _startAvd() async {
+    if (_startingAvdName != null) return;
     try {
       final data = await request('/api/avds');
       if (!mounted) return;
@@ -355,13 +356,32 @@ mixin _DashboardOverview on _DashboardCore {
         ),
       );
       if (name == null || !mounted) return;
-      await request('/api/avds/start', body: {'name': name});
-      if (mounted) {
-        _clearActionError();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('가상 기기 부팅 중입니다. 연결을 새로고침하세요.')),
-        );
+      setState(() => _startingAvdName = name);
+      final started = await request(
+        '/api/avds/start',
+        body: {'name': name},
+        timeout: _avdBootTimeout,
+      );
+      final value = started['serial']?.toString();
+      final serial = value == null || value.isEmpty ? null : value;
+      if (!mounted) return;
+      final refreshed = await refreshDevices();
+      if (!mounted || !refreshed) return;
+      if (serial != null && _devices.contains(serial)) {
+        setState(() {
+          _selectedDevices
+            ..clear()
+            ..add(serial);
+        });
       }
+      _clearActionError();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            serial == null ? '$name 부팅 완료' : '$name 부팅 완료 · $serial',
+          ),
+        ),
+      );
     } catch (error) {
       _setActionError(
         error,
@@ -369,6 +389,8 @@ mixin _DashboardOverview on _DashboardCore {
           _startAvd();
         },
       );
+    } finally {
+      if (mounted) setState(() => _startingAvdName = null);
     }
   }
 
@@ -494,9 +516,27 @@ mixin _DashboardOverview on _DashboardCore {
             ],
           ),
           if (_devices.isEmpty) ...[
-            Text('연결된 에뮬레이터가 없습니다.', style: TextStyle(color: p.muted)),
+            if (_startingAvdName != null)
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${_startingAvdName!} 부팅 완료를 기다리는 중…',
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text('연결된 에뮬레이터가 없습니다.', style: TextStyle(color: p.muted)),
             TextButton.icon(
-              onPressed: _startAvd,
+              onPressed: _startingAvdName == null ? _startAvd : null,
               icon: const Icon(Icons.play_arrow),
               label: const Text('가상 기기 실행'),
             ),
