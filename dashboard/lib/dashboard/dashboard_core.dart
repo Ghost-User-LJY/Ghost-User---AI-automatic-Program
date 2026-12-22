@@ -2,6 +2,7 @@ part of 'dashboard.dart';
 
 // 상태 필드, 공통 헬퍼, 공통 UI 조각, 초기화와 정리.
 mixin _DashboardCore on State<Dashboard> {
+  List<List<int>> _maskRegions = [];
   final _package = TextEditingController();
   final _steps = TextEditingController(text: '10');
   final _build = TextEditingController();
@@ -554,6 +555,7 @@ mixin _DashboardCore on State<Dashboard> {
   Future<void> replay({int? findingIndex});
   Future<void> copyIssue(int index);
   Future<void> chooseComparison();
+  Future<void> changeBaseline();
   String get _geminiLabel;
   Future<bool> _testGeminiConnection({
     void Function(void Function())? dialogSetState,
@@ -562,6 +564,7 @@ mixin _DashboardCore on State<Dashboard> {
   Future<bool> _confirmGemini();
   Future<void> showGeminiDialog();
   Future<void> showDeviceSetupDialog();
+  Future<void> showPrivacyPreview();
   Widget metrics();
   Widget settings();
   Widget settingsActions();

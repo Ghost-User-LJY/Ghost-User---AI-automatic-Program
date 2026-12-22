@@ -42,10 +42,15 @@ echo "Flutter 웹 대시보드를 빌드합니다."
   flutter build web --release --no-web-resources-cdn
 )
 
+echo "화면 문자 인식 도구를 빌드합니다."
+swiftc "$root/packaging/macos/privacy_ocr.swift" -framework Vision \
+  -module-cache-path "$work_dir/swift-cache" -o "$work_dir/privacy-ocr"
+
 echo "Python 서버를 묶습니다."
 PYINSTALLER_CONFIG_DIR="$work_dir/cache" "$build_python" -m PyInstaller \
   --noconfirm --onedir --name ghost-user-server \
   --paths "$root" --collect-data certifi \
+  --add-binary "$work_dir/privacy-ocr:." \
   --add-data "$root/dashboard/build/web:dashboard/build/web" \
   --add-data "$root/ghost_user/gemini_setup.html:ghost_user" \
   --distpath "$work_dir/dist" --workpath "$work_dir/pyinstaller" --specpath "$work_dir" \
@@ -72,13 +77,31 @@ ditto "$app" "$staging/Ghost User.app"
   shasum -a 256 "$dmg_name" > "$dmg_name.sha256"
   shasum -a 256 -c "$dmg_name.sha256"
 )
-# 최신 빌드만 남기고 준비된 결과 폴더로 교체한다.
+# 검증을 마친 결과만 배치하고 이전 릴리스는 휴지통으로 이동한다.
+trash_dir=""
+restore_releases() {
+  if [[ -n "$trash_dir" ]]; then
+    for old in "$trash_dir"/release-*; do
+      if [[ -d "$old" ]]; then mv "$old" "$dist_dir/"; fi
+    done
+  fi
+}
 for old in "$dist_dir"/release-*; do
   if [[ -d "$old" ]]; then
-    rm -rf "$old"
+    if [[ -z "$trash_dir" ]]; then
+      trash_dir="$(mktemp -d "$HOME/.Trash/Ghost User 이전 빌드.XXXXXX")"
+    fi
+    if ! mv "$old" "$trash_dir/"; then
+      restore_releases
+      exit 1
+    fi
   fi
 done
-mv "$staging" "$release_dir"
+if ! mv "$staging" "$release_dir"; then
+  restore_releases
+  exit 1
+fi
+if [[ -n "$trash_dir" ]]; then echo "이전 릴리스 휴지통 이동: $trash_dir"; fi
 echo "앱과 DMG, 체크섬이 준비되었습니다. $release_dir"
 echo "릴리스 파일: $release_dir/$dmg_name"
 echo "체크섬 파일: $release_dir/$dmg_name.sha256"

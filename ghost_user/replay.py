@@ -6,8 +6,8 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from .engine import Action, Android, Config, SCENARIOS, Screen, choose_gemini, describes_success, search_checks
-from .reports import finding_key
+from .engine import Action, Android, Config, SCENARIOS, Screen, choose_gemini, describes_success, search_checks, report_failures, settle_loading, loading_finding
+from .reports import crash_signature, finding_key
 
 
 class ReplayMismatch(RuntimeError):
@@ -66,6 +66,8 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
     repeated = set()
     repeated_behaviors = set()
     history = []
+    # Replay starts from the launcher, not the screen left by a previous run.
+    android.call("shell", "am", "force-stop", config.package)
     android.launch()
     if not android.foreground():
         raise ReplayMismatch("대상 앱이 열리지 않았습니다.")
@@ -88,22 +90,37 @@ def replay(config: Config, directory: Path, stop: Event, publish: Callable[[dict
         history.append(event)
         android.act(screen, action)
         stop.wait(0.65 if config.quality == "fast" else 1.5)
-        crashes = {key: value for key, value in android.crashes().items() if key not in baseline}
-        if crashes:
-            evidence = "\n".join(crashes.values())
-            (directory / "crash.log").write_text(evidence)
-            finding = {"type": "finding", "status": "confirmed", "category": "crash",
-                       "title": "Android 앱 충돌", "message": "재현 중 새로운 FATAL EXCEPTION",
-                       "step": number, "screenshot": event["screenshot"], "log": "crash.log",
-                       "reproduction": history.copy()}
-            publish(finding)
-            repeated.add(finding_key(finding))
+        failures = report_failures(android, baseline, directory, publish, history, number, event["screenshot"])
+        if failures:
+            repeated.update(finding_key(finding) for finding in failures)
             break
         if not android.foreground():
             raise ReplayMismatch("재현 도중 대상 앱을 벗어났습니다.")
-        after = android.capture()
+        try:
+            after = android.capture()
+            after, loading_ms = settle_loading(android, after, stop)
+        except RuntimeError:
+            failures = report_failures(android, baseline, directory, publish, history, number, event["screenshot"])
+            if failures:
+                repeated.update(finding_key(finding) for finding in failures)
+                break
+            raise
+        if stop.is_set():
+            break
         filename = f"step-{number+1:03}.png"
         (directory / filename).write_bytes(after.png)
+        publish({"type": "performance_check", "step": number, "loading": after.loading, "wait_ms": loading_ms})
+        if loading_ms:
+            failures = report_failures(android, baseline, directory, publish, history, number, filename)
+            if failures:
+                repeated.update(finding_key(finding) for finding in failures)
+                break
+            finding = loading_finding(after, loading_ms, history, filename)
+            if finding:
+                publish(finding)
+                repeated.add(finding_key(finding))
+            if after.loading:
+                break
         if config.mode == "gemini":
             decision = choose_gemini(after, config, attempted, history, screen, True, stop,
                                      reference_findings=expected_findings)

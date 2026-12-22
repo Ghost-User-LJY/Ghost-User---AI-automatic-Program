@@ -2,6 +2,80 @@ part of 'dashboard.dart';
 
 // 화면 틀: 사이드바, 상단 바, 페이지 구성.
 mixin _DashboardShell on _DashboardCore {
+  Widget _regressionSummary() {
+    final p = GhostPalette.of(context);
+    final comparison = _report['regression'] as Map?;
+    if (comparison == null) {
+      final currentId = _report['regression_current_id'];
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        child: TextButton.icon(
+          icon: const Icon(Icons.arrow_back),
+          label: const Text('비교 대상 테스트로 돌아가기'),
+          onPressed: () async {
+            try {
+              final data = await request('/api/state?id=$currentId');
+              if (mounted) {
+                setState(
+                  () => openReport(
+                    Map<String, dynamic>.from(data['report'] as Map),
+                  ),
+                );
+              }
+            } catch (error) {
+              _showErrorSnackBar(error);
+            }
+          },
+        ),
+      );
+    }
+    final counts = comparison['counts'] as Map? ?? {};
+    final hasBaseline = comparison['base_id'] != null;
+    final warnings = comparison['warnings'] as List? ?? [];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.line)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('회귀 비교', style: TextStyle(fontWeight: FontWeight.w700)),
+          if (hasBaseline) ...[
+            Text(
+              '${comparison['base']?['config']?['build_label'] ?? shortId(comparison['base_id'])} → ${config['build_label'] ?? shortId(_report['id'])}',
+            ),
+            _statusPill(
+              '신규 ${counts['new'] ?? 0}',
+              (counts['new'] ?? 0) > 0 ? p.suspectedDefect : p.muted,
+            ),
+            _statusPill('지속 ${counts['repeated'] ?? 0}', p.muted),
+            _statusPill('미관찰 ${counts['not_observed'] ?? 0}', p.muted),
+            _statusPill(
+              '해결 확인 ${counts['resolved_verified'] ?? 0}',
+              (counts['resolved_verified'] ?? 0) > 0 ? p.success : p.muted,
+            ),
+            _statusPill(
+              '누락 체크 ${counts['lost_checks'] ?? 0}',
+              (counts['lost_checks'] ?? 0) > 0 ? p.suspectedDefect : p.muted,
+            ),
+            TextButton(onPressed: chooseComparison, child: const Text('상세 비교')),
+          ],
+          if (warnings.isNotEmpty)
+            Text(
+              warnings.first.toString(),
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
+          TextButton(onPressed: changeBaseline, child: const Text('기준 변경')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -245,6 +319,9 @@ mixin _DashboardShell on _DashboardCore {
       return Column(
         children: [
           metrics(),
+          if (_report['regression'] is Map ||
+              _report['regression_current_id'] != null)
+            _regressionSummary(),
           if (!twoPanes)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),

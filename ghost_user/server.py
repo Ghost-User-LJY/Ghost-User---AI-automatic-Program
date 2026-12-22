@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
+import shlex
 import mimetypes
 import os
 import re
@@ -13,6 +15,7 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,7 +27,7 @@ from .credentials import KeychainError, forget_credentials, load_credentials, sa
 from .engine import Android, DEFAULT_GEMINI_MODEL, Config, adb, adb_path, checkpoints_for, devices, explore
 from .environments import environment
 from .replay import ReplayMismatch, recorded_actions, replay
-from .reports import aggregate_findings, compare_reports, html_report, issue_draft, read_report, summary
+from .reports import aggregate_findings, compare_reports, html_report, issue_draft, read_report, select_baseline, summary
 from .product import available_avds, export_run, import_run, inspect_apk, package_installed, start_avd, suggest_goals, test_gemini
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +44,7 @@ class Session:
         self.report = {"status": "idle", "events": []}
         self.active = {}
         self.reports = {}
+        self.previews = {}
         self.credentials_persisted = False
         self.credentials_error = None
         previous = self.history()
@@ -132,7 +136,25 @@ class Session:
     def start(self, config: Config):
         return self.start_many([config])[0]
 
-    def start_many(self, configs, source=None, finding_index=None):
+    def _all_reports(self):
+        return [self.get(item["id"]) for item in self.history()]
+
+    def compare(self, base_id, current_id):
+        return compare_reports(self.get(base_id), self.get(current_id), self._all_reports())
+
+    def set_baseline(self, run_id, base_id):
+        with self.lock:
+            current, base = self.get(run_id), self.get(base_id)
+            if run_id == base_id or current.get("status") != "completed" or base.get("status") != "completed":
+                raise ValueError("서로 다른 완료 테스트를 선택하세요.")
+            current["regression"] = compare_reports(base, current, self._all_reports())
+            self.save(self.runs / run_id, current)
+            self.reports[run_id] = current
+            if self.report.get("id") == run_id:
+                self.report = current
+            return current["regression"]
+
+    def start_many(self, configs, source=None, finding_index=None, regression_current_id=None):
         if not configs or len(configs) > 4:
             raise ValueError("한 번에 최대 4개 에뮬레이터를 선택하세요.")
         with self.lock:
@@ -161,6 +183,7 @@ class Session:
                 stop = threading.Event()
                 report = {"id": run_id, "status": "running", "config": config.__dict__,
                           "batch_id": batch, "replay_of": source.get("id") if source else None,
+                          "replayed_finding_index": finding_index, "regression_current_id": regression_current_id,
                           "checkpoints": checkpoints_for(config),
                           "started_at": datetime.now(timezone.utc).isoformat(), "events": []}
                 self.report = self.reports[run_id] = report
@@ -178,6 +201,35 @@ class Session:
             for active_id, stop, _ in self.active.values():
                 if run_id is None or run_id == active_id:
                     stop.set()
+
+    def _store_preview(self, screen):
+        token = uuid.uuid4().hex
+        with self.lock:
+            now = time.monotonic()
+            self.previews = {key: value for key, value in self.previews.items() if value[0] > now}
+            if len(self.previews) >= 16:
+                raise ValueError("미리보기 요청이 너무 많습니다. 잠시 후 다시 시도하세요.")
+            self.previews[token] = (now + 180, screen.png)
+        return {"id": token, "url": f"/api/privacy/preview/{token}.png", "width": screen.width, "height": screen.height}
+
+    def preview(self, payload):
+        config = Config.parse({**payload, "mode": "local", "scenario": "general",
+                               "persona": "curious", "max_steps": 1})
+        lease = DeviceLease(config.serial)
+        try:
+            android = Android(config)
+            with environment(android, config.profile, lambda _: None):
+                android.launch()
+                return self._store_preview(android.capture())
+        finally:
+            lease.release()
+
+    def preview_image(self, token):
+        with self.lock:
+            value = self.previews.get(token)
+            if value is None or value[0] <= time.monotonic():
+                raise ValueError("미리보기가 만료되었습니다.")
+            return value[1]
 
     @staticmethod
     def save(directory, report):
@@ -201,11 +253,28 @@ class Session:
                 match = re.search(r"\b" + key + r"=([^\n]+)", metadata)
                 if match:
                     build[key] = match[1].strip()
+            try:
+                paths = [line.removeprefix("package:") for line in android.call("shell", "pm", "path", config.package).decode().splitlines()
+                         if line.startswith("package:")]
+                if paths:
+                    output = android.call("shell", "sha256sum", *(shlex.quote(path) for path in paths), timeout=60).decode()
+                    hashes = re.findall(r"^([a-fA-F0-9]{64})\s", output, re.MULTILINE)
+                    if len(hashes) == len(paths):
+                        build["apkDigest"] = hashlib.sha256("".join(sorted(hashes)).encode()).hexdigest()
+            except (RuntimeError, OSError, UnicodeError):
+                pass
             if config.build_label:
                 build["label"] = config.build_label
             with self.lock:
                 report["build"] = build
                 self.save(directory, report)
+            try:
+                report["device"] = {"model": android.call("shell", "getprop", "ro.product.model").decode().strip(),
+                                    "android": android.call("shell", "getprop", "ro.build.version.release").decode().strip(),
+                                    "size": android.call("shell", "wm", "size").decode().strip(),
+                                    "density": android.call("shell", "wm", "density").decode().strip()}
+            except (RuntimeError, OSError, UnicodeError):
+                pass
             with environment(android, config.profile, publish):
                 if source:
                     replay(config, directory, stop, publish, source, finding_index, android)
@@ -234,6 +303,23 @@ class Session:
                 self.active.pop(config.serial, None)
                 lease.release()
                 self.save(directory, report)
+                if status == "completed" and not report.get("replay_of"):
+                    try:
+                        reports = self._all_reports()
+                        base = select_baseline(report, reports)
+                        report["regression"] = compare_reports(base, report, reports) if base else {
+                            "base_id": None, "comparable": False, "warnings": ["같은 조건의 이전 완료 테스트가 없습니다."], "counts": {}}
+                        self.save(directory, report)
+                    except (ValueError, OSError, TypeError) as error:
+                        report["regression"] = {"base_id": None, "comparable": False, "warnings": ["자동 비교를 완료하지 못했습니다."], "counts": {}}
+                        self.save(directory, report)
+                if status == "completed" and report.get("regression_current_id"):
+                    try:
+                        current = self.get(report["regression_current_id"])
+                        if current.get("regression", {}).get("base_id") == report.get("replay_of"):
+                            self.set_baseline(current["id"], report["replay_of"])
+                    except (ValueError, OSError, TypeError):
+                        pass
 
 
 SESSION = Session()
@@ -280,6 +366,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"findings": aggregate_findings(SESSION.get(row["id"]) for row in SESSION.history())})
             if path == "/api/avds":
                 return self.json({"avds": available_avds()})
+            if match := re.fullmatch(r"/api/privacy/preview/([a-f0-9]{32})\.png", path):
+                return self.send_data(SESSION.preview_image(match[1]), "image/png")
             if path == "/api/report/html":
                 return self.send_data(html_report(SESSION.get(query.get("id", [""])[0])), "text/html; charset=utf-8", attachment="ghost-user-report.html")
             if path == "/api/state":
@@ -288,8 +376,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"report": report, "runs": SESSION.history(),
                                   "gemini": SESSION.credential_status()})
             if path == "/api/compare":
-                return self.json(compare_reports(SESSION.get(query.get("base", [""])[0]),
-                                                 SESSION.get(query.get("current", [""])[0])))
+                return self.json(SESSION.compare(query.get("base", [""])[0], query.get("current", [""])[0]))
             if path == "/api/issue":
                 run = SESSION.get(query.get("run", [""])[0])
                 return self.json({"markdown": issue_draft(run, int(query.get("finding", ["-1"])[0]))})
@@ -357,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                     archive.seek(0)
                     report = import_run(SESSION.runs, archive)
                 return self.json(report, 201)
-            except (ValueError, OSError, BadZipFile) as error:
+            except (ValueError, OSError, RuntimeError, BadZipFile) as error:
                 return self.json({"error": str(error)}, 400)
         if parsed.path == "/api/apk/install":
             try:
@@ -430,6 +517,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(test_gemini(os.getenv("GEMINI_API_KEY"), os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)))
             if self.path == "/api/start":
                 return self.json(SESSION.start(Config.parse(payload)), 202)
+            if self.path == "/api/privacy/preview":
+                return self.json(SESSION.preview(payload))
+            if self.path == "/api/regression/baseline":
+                return self.json(SESSION.set_baseline(payload.get("run_id"), payload.get("base_id")))
             if self.path == "/api/projects":
                 return self.json({"projects": SESSION.save_project(Config.parse(payload))})
             if self.path == "/api/avds/start":
@@ -451,11 +542,21 @@ class Handler(BaseHTTPRequestHandler):
                 finding_index = payload.get("finding_index")
                 actions = recorded_actions(source, finding_index)
                 original = source["config"]
+                regression_current_id = payload.get("regression_current_id")
+                if regression_current_id is not None:
+                    current = SESSION.get(regression_current_id)
+                    comparison = SESSION.compare(source["id"], current["id"])
+                    if (not comparison["comparable"] or current.get("regression", {}).get("base_id") != source["id"]
+                            or not any(item["finding_index"] == finding_index for item in comparison["not_observed"])):
+                        raise ValueError("현재 빌드의 해결 후보 결함을 선택하세요.")
+                    original = current["config"]
                 raw = {**original, "serial": payload.get("serial", original.get("serial")),
                        "max_steps": len(actions), "profile": payload.get("profile", "normal"),
-                       "build_label": payload.get("build_label", "")}
+                       "build_label": original.get("build_label", "") if regression_current_id else payload.get("build_label", "")}
+                if regression_current_id:
+                    raw["profile"] = original.get("profile", "normal")
                 config = Config.parse(raw)
-                return self.json(SESSION.start_many([config], source, finding_index)[0], 202)
+                return self.json(SESSION.start_many([config], source, finding_index, regression_current_id)[0], 202)
             if self.path == "/api/stop":
                 SESSION.stop_run(payload.get("id"))
                 return self.json({"ok": True})

@@ -27,7 +27,7 @@ GHOST_USER_BUILD_PYTHON="$PWD/.build/venv/bin/python" bash packaging/macos/build
 - `Ghost-User-<버전>-macos-<arch>.dmg`
 - `Ghost-User-<버전>-macos-<arch>.dmg.sha256`
 
-`build.sh`는 `Info.plist`의 버전과 빌드한 Mac의 `uname -m` 값으로 이름을 정합니다. 앱 번들에는 `Contents/Resources/LICENSE`가 포함됩니다. 새 빌드가 준비되면 이전 `dist/macos/release-*` 폴더는 정리되고, 임시 작업 폴더는 스크립트가 끝날 때 삭제됩니다. `dist/`는 `.gitignore` 대상이라 Git에 커밋하지 않습니다.
+`build.sh`는 `Info.plist`의 버전과 빌드한 Mac의 `uname -m` 값으로 이름을 정합니다. 앱 번들에는 `Contents/Resources/LICENSE`가 포함됩니다. 새 빌드와 체크섬 검증이 완료되면 이전 `dist/macos/release-*` 폴더는 macOS 휴지통으로 이동하고, 임시 작업 폴더는 스크립트가 끝날 때 삭제됩니다. `dist/`는 `.gitignore` 대상이라 Git에 커밋하지 않습니다.
 
 ## 3. 검증하기
 

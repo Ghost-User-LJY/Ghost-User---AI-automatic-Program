@@ -141,7 +141,7 @@ class FormTest:
         result = {"name": name, "expected": expected, "passed": True, "screenshot": filename}
         if ai and xml is not None:
             try:
-                decision = choose_gemini(parse_screen(png, xml, PACKAGE), self.config, set(), [], audit_only=True, stop=Event())
+                decision = choose_gemini(parse_screen(png, xml, PACKAGE, scan_pixels=True), self.config, set(), [], audit_only=True, stop=Event())
                 result["ai_review"] = decision.outcome
                 result["ai_suspicions"] = [observation.title for observation in decision.observations]
             except RuntimeError:

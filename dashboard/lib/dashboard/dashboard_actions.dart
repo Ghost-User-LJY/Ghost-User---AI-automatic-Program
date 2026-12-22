@@ -194,6 +194,7 @@ mixin _DashboardActions on _DashboardCore {
             'build_label': _build.text.trim(),
             'goal': _goal.text.trim(),
             'project': _project.text.trim(),
+            'mask_regions': _maskRegions,
           },
       ];
       final data = configs.length == 1
@@ -293,95 +294,192 @@ mixin _DashboardActions on _DashboardCore {
   }
 
   @override
-  Future<void> chooseComparison() async {
+  Future<void> changeBaseline() async {
+    final currentId = _report['id'];
     final candidates = _runs
-        .where((r) => r['id'] != _report['id'] && r['status'] != 'running')
+        .where(
+          (row) =>
+              row['id'] != currentId &&
+              row['status'] == 'completed' &&
+              row['config']?['package'] == config['package'],
+        )
         .toList();
-    if (candidates.isEmpty) return;
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('기준 테스트 선택'),
+        title: const Text('기준 테스트 변경'),
         children: [
-          for (final run in candidates.take(20))
+          if (candidates.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('같은 앱의 완료된 테스트가 없습니다.'),
+            ),
+          for (final row in candidates)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, run['id']),
+              onPressed: () => Navigator.pop(context, row['id']),
               child: Text(
-                '${_scenarios[run['config']?['scenario']] ?? '테스트'} · ${shortId(run['id'])} · ${seconds(run['duration_ms'] as num?)}',
+                '${row['config']?['build_label'] ?? ''} · ${_scenarios[row['config']?['scenario']] ?? '테스트'} · ${shortId(row['id'])}',
               ),
             ),
         ],
       ),
     );
-    if (selected == null || !mounted) return;
+    if (!mounted || selected == null || _report['id'] != currentId) return;
     try {
       final result = await request(
-        '/api/compare?base=$selected&current=${_report['id']}',
+        '/api/regression/baseline',
+        body: {'run_id': currentId, 'base_id': selected},
       );
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('빌드 회귀 비교'),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+      await poll();
+      if (mounted) await _showComparison(result);
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  @override
+  Future<void> chooseComparison() async {
+    final baseId = _report['regression']?['base_id'];
+    if (baseId == null) {
+      await changeBaseline();
+      return;
+    }
+    try {
+      final result = await request(
+        '/api/compare?base=$baseId&current=${_report['id']}',
+      );
+      if (mounted) await _showComparison(result);
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  Future<void> _showComparison(Map<String, dynamic> result) async {
+    final currentId = result['current']['id'];
+    final reduction = result['duration_reduction_percent'] as num?;
+    final verified = (result['resolved_verified'] as List? ?? [])
+        .map((e) => e['key'])
+        .toSet();
+    final selection = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('빌드 회귀 비교'),
+        content: SizedBox(
+          width: 620,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${result['base']['config']?['build_label'] ?? shortId(result['base']['id'])} → ${result['current']['config']?['build_label'] ?? shortId(currentId)}',
+                ),
+                Text(result['comparable'] == true ? '동일 조건 비교' : '비교 조건 불일치'),
+                for (final warning in result['warnings'] as List? ?? [])
+                  Text(warning.toString()),
+                const SizedBox(height: 12),
+                Text(
+                  '기준 ${seconds(result['base']['duration_ms'] as num?)} → 현재 ${seconds(result['current']['duration_ms'] as num?)}',
+                ),
+                if (reduction != null)
                   Text(
-                    result['comparable'] == true
-                        ? '동일 앱 · 시나리오 · 환경'
-                        : '비교 조건이 다른 테스트입니다.',
+                    reduction < 0
+                        ? '테스트 시간 ${reduction.abs()}% 증가'
+                        : '테스트 시간 $reduction% 절감',
                   ),
+                const SizedBox(height: 12),
+                Text(
+                  '체크포인트 누락: ${(result['checkpoint_changes']?['lost'] as List? ?? []).join(', ')}',
+                ),
+                Text(
+                  '새로 확인: ${(result['checkpoint_changes']?['gained'] as List? ?? []).join(', ')}',
+                ),
+                for (final entry in {
+                  'new': '신규 결함',
+                  'repeated': '지속 결함',
+                  'not_observed': '이번에 관찰되지 않음',
+                  'resolved_verified': '재현 후 해결 확인',
+                }.entries) ...[
                   const SizedBox(height: 12),
                   Text(
-                    '기준 ${seconds(result['base']['duration_ms'] as num?)} → 현재 ${seconds(result['current']['duration_ms'] as num?)}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
+                    '${entry.value} · ${(result[entry.key] as List? ?? []).length}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  if (result['duration_reduction_percent'] != null)
-                    Text(
-                      '테스트 시간 변화 ${result['duration_reduction_percent']}% 절감',
-                    ),
-                  const SizedBox(height: 16),
-                  for (final entry in {
-                    'new': '새 결함',
-                    'repeated': '재관찰된 결함',
-                    'not_observed': '이번에 관찰되지 않은 결함',
-                  }.entries) ...[
-                    Text(
-                      '${entry.value} · ${(result[entry.key] as List).length}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    for (final item in result[entry.key] as List)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(item['title'].toString()),
+                  for (final item in result[entry.key] as List? ?? [])
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(item['title']?.toString() ?? '결함'),
+                      subtitle: Text(
+                        '${item['category'] ?? ''} · ${item['status'] ?? ''}${item['triage']?['severity'] != null ? ' · ${item['triage']['severity']}' : ''}',
                       ),
-                    const SizedBox(height: 12),
-                  ],
+                      onTap: () => Navigator.pop(context, {
+                        'action': 'view',
+                        'item': item,
+                      }),
+                      trailing:
+                          entry.key == 'not_observed' &&
+                              !verified.contains(item['key']) &&
+                              result['comparable'] == true
+                          ? TextButton(
+                              onPressed: () => Navigator.pop(context, {
+                                'action': 'replay',
+                                'item': item,
+                              }),
+                              child: const Text('재현 확인'),
+                            )
+                          : const Icon(Icons.chevron_right),
+                    ),
                 ],
-              ),
+                if ((result['triage_changes'] as List? ?? []).isNotEmpty)
+                  Text(
+                    '판정·심각도 변경 ${(result['triage_changes'] as List).length}건',
+                  ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('닫기'),
-            ),
-          ],
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('닫기'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selection == null) return;
+    final item = Map<String, dynamic>.from(selection['item'] as Map);
+    try {
+      if (selection['action'] == 'replay') {
+        if (result['current']['config']?['mode'] == 'gemini' &&
+            !await _confirmGemini()) {
+          return;
+        }
+        final report = await request(
+          '/api/replay',
+          body: {
+            'run_id': item['run_id'],
+            'finding_index': item['finding_index'],
+            'regression_current_id': currentId,
+          },
+        );
+        if (mounted) setState(() => openReport(report));
+      } else {
+        final data = await request('/api/state?id=${item['run_id']}');
+        if (mounted) {
+          setState(() {
+            openReport(Map<String, dynamic>.from(data['report'] as Map));
+            final indexes = [
+              for (var i = 0; i < events.length; i++)
+                if (events[i]['type'] == 'finding') i,
+            ];
+            final index = item['finding_index'] as int;
+            if (index >= 0 && index < indexes.length) {
+              _selectedEvent = indexes[index];
+            }
+          });
+        }
+      }
     } catch (error) {
-      _setActionError(
-        error,
-        retry: () {
-          chooseComparison();
-        },
-      );
+      _showErrorSnackBar(error);
     }
   }
 

@@ -1,9 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_user/app.dart';
+import 'package:ghost_user/dashboard/dashboard.dart';
 import 'package:ghost_user/widgets/ai_click_marker.dart';
 
 void main() {
+  testWidgets('privacy editor handles drag and two-corner selection', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PrivacyEditor(
+            image: 'http://localhost/preview.png',
+            width: 1080,
+            height: 2400,
+            initial: [],
+          ),
+        ),
+      ),
+    );
+    final canvas = find.byKey(const ValueKey('privacy-mask-canvas'));
+    final box = tester.getRect(canvas);
+    await tester.dragFrom(
+      box.topLeft + const Offset(10, 20),
+      const Offset(80, 70),
+    );
+    await tester.pump();
+    expect(find.text('1개 영역'), findsOneWidget);
+    await tester.tapAt(box.topLeft + const Offset(15, 150));
+    await tester.pump();
+    expect(find.text('반대쪽 모서리를 클릭하세요.'), findsOneWidget);
+    await tester.tapAt(box.topLeft + const Offset(95, 190));
+    await tester.pump();
+    expect(find.text('2개 영역'), findsOneWidget);
+  });
   testWidgets('AI click pulse fades and keeps its center visible', (
     tester,
   ) async {

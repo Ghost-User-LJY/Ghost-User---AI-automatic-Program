@@ -1005,6 +1005,19 @@ mixin _DashboardWorkspace on _DashboardCore {
     final finding = e['type'] == 'finding';
     final review = e['type'] == 'review';
     final action = e['type'] == 'step';
+    final comparison = _report['regression'];
+    String? regressionLabel;
+    if (finding && comparison is Map && comparison['comparable'] == true) {
+      final index = findings.indexOf(e);
+      for (final entry in {'new': '신규', 'repeated': '지속'}.entries) {
+        if ((comparison[entry.key] as List? ?? []).any(
+          (item) => item['finding_index'] == index,
+        )) {
+          regressionLabel = entry.value;
+          break;
+        }
+      }
+    }
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -1028,6 +1041,13 @@ mixin _DashboardWorkspace on _DashboardCore {
                   e['status'] == 'confirmed' ? '확인' : '의심',
                   findingColor(e['status'], p),
                 ),
+                if (regressionLabel != null) ...[
+                  const SizedBox(width: 6),
+                  _statusPill(
+                    regressionLabel,
+                    regressionLabel == '신규' ? p.suspectedDefect : p.muted,
+                  ),
+                ],
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1045,7 +1065,15 @@ mixin _DashboardWorkspace on _DashboardCore {
                     ? actionTitle(e)
                     : review
                     ? 'AI 판단 (${e['after_step'] == 0 ? '시작 화면' : '${e['after_step']}번 행동 후'})'
-                    : e['type'].toString(),
+                    : switch (e['type']) {
+                        'privacy_pending' => '화면 전송 승인 대기',
+                        'privacy_approved' => '화면 전송 승인 완료',
+                        'performance' => '성능 측정',
+                        'replay_result' => '재현 결과',
+                        'notice' => '안내',
+                        'error' => '오류',
+                        _ => e['type'].toString(),
+                      },
               ),
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),

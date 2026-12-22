@@ -64,6 +64,24 @@ class ProductTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 import_run(root, bad)
 
+    def test_corrupt_import_is_rejected_and_existing_history_recovers(self):
+        from ghost_user.server import Session
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = {"status": "completed", "config": {},
+                      "events": [{"type": "review", "available_targets": [None]}]}
+            buffer = io.BytesIO()
+            with ZipFile(buffer, "w") as archive:
+                archive.writestr("report.json", json.dumps(report))
+            with self.assertRaises(ValueError):
+                import_run(root, buffer)
+            self.assertEqual(list(root.iterdir()), [])
+            broken = root / ("a" * 32)
+            broken.mkdir()
+            (broken / "report.json").write_text(json.dumps(report))
+            self.assertEqual(Session(root).history(), [])
+            self.assertTrue(broken.exists())
+
     def test_duplicate_findings_preserve_each_review_and_accuracy(self):
         first = {"id": "first", "config": {"package": "com.example.app"}, "events": [{
             "type": "finding", "status": "suspected", "category": "ui", "title": "Text clipped",

@@ -17,6 +17,7 @@ import 'metrics.dart';
 part 'dashboard_actions.dart';
 part 'dashboard_core.dart';
 part 'dashboard_dialogs.dart';
+part 'dashboard_privacy.dart';
 part 'dashboard_overview.dart';
 part 'dashboard_shell.dart';
 part 'dashboard_workspace.dart';
@@ -107,6 +108,7 @@ class _DashboardState extends State<Dashboard>
         _DashboardCore,
         _DashboardActions,
         _DashboardDialogs,
+        _DashboardPrivacy,
         _DashboardOverview,
         _DashboardShell,
         _DashboardWorkspace {}

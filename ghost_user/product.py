@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .engine import PACKAGE, adb, adb_path, devices
+from .reports import validate_report
 
 
 def emulator_path():
@@ -129,8 +130,8 @@ def import_run(root, source):
             raise ValueError("Ghost User 결과 ZIP 형식이 아닙니다.")
         if "report.json" not in names:
             raise ValueError("보고서 JSON이 없습니다.")
-        report = json.loads(archive.read("report.json"))
-        if not isinstance(report, dict) or report.get("status") not in {"completed", "failed", "stopped", "interrupted", "inconclusive"} or not isinstance(report.get("events"), list) or not isinstance(report.get("config"), dict) or any(not isinstance(event, dict) for event in report["events"]):
+        report = validate_report(json.loads(archive.read("report.json")))
+        if report["status"] == "running":
             raise ValueError("완료된 Ghost User 보고서를 선택하세요.")
         run_id = uuid.uuid4().hex
         report["imported_from"] = report.get("id")

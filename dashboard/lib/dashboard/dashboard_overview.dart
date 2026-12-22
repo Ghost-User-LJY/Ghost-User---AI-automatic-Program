@@ -259,6 +259,7 @@ mixin _DashboardOverview on _DashboardCore {
           'goal': _goal.text.trim(),
           'build_label': _build.text.trim(),
           'max_steps': int.tryParse(_steps.text),
+          'mask_regions': _maskRegions,
         },
       );
       if (mounted) {
@@ -315,6 +316,10 @@ mixin _DashboardOverview on _DashboardCore {
         _persona = selected['persona'];
         _profile = selected['profile'];
         _quality = selected['quality'];
+        _maskRegions = [
+          for (final region in selected['mask_regions'] as List? ?? [])
+            List<int>.from(region as List),
+        ];
       });
     } catch (error) {
       _setActionError(
@@ -598,6 +603,15 @@ mixin _DashboardOverview on _DashboardCore {
           ),
           modeCapability('local', '규칙 기반 탐색', selected: _mode == 'local'),
           modeCapability('gemini', 'Gemini AI', selected: _mode == 'gemini'),
+          if (_mode == 'gemini') ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _submitting || running ? null : showPrivacyPreview,
+              icon: const Icon(Icons.visibility_off_outlined),
+              label: Text('화면 미리보기 · 가리기 ${_maskRegions.length}개'),
+            ),
+            const Text('자동 가리기를 적용해 테스트를 계속 진행합니다.'),
+          ],
           const SizedBox(height: 6),
           TextButton.icon(
             onPressed: () => setState(() => _showSettings = !_showSettings),
@@ -941,6 +955,11 @@ mixin _DashboardOverview on _DashboardCore {
                       ],
                     ),
                     const SizedBox(height: 4),
+                    if (run['regression']?['base_id'] != null)
+                      Text(
+                        '회귀 · 신규 ${run['regression']['counts']?['new'] ?? 0} · 지속 ${run['regression']['counts']?['repeated'] ?? 0} · 미관찰 ${run['regression']['counts']?['not_observed'] ?? 0}',
+                        style: TextStyle(fontSize: 12, color: p.muted),
+                      ),
                     Text(
                       '${run['config']?['serial'] ?? ''} · ${run['started_at']?.toString().split('T').first ?? ''} · ${shortId(run['id'])}',
                       maxLines: 1,

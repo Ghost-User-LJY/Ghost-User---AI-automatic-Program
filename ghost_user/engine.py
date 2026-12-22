@@ -20,7 +20,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Event
 from typing import Callable
-from .privacy import mask_image, redact_text
+from .privacy import mask_image, normalized_regions, pixel_regions, overlaps_region, redact_text, text_regions, PRIVATE_FIELD
+from .reports import crash_signature
 
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 SERIAL = re.compile(r"emulator-\d+")
@@ -31,6 +32,39 @@ EDGE_PROBES = ("a", "GhostUserLongSearch123456789012345678901234567890", "123456
 SEARCH_INPUTS = tuple(dict.fromkeys((*SEARCH_PROBES, *EDGE_PROBES)))
 SEARCH_HINT_PATTERN = re.compile(r"search|검색|찾|query|keyword|lookup|filter|필터", re.IGNORECASE)
 SEARCH_CLEAR_PATTERN = re.compile(r"검색어\s*지우기|검색어\s*삭제|검색\s*지우기|clear\s+(?:search|query)", re.IGNORECASE)
+DANGEROUS_ACTION = re.compile(
+    r"\b(?:buy|purchase|pay|payment|checkout|order|subscribe|transfer|delete|erase|"
+    r"remove account|reset|logout|log out|sign out|sign in|sign up|login|register|"
+    r"change password|send message|send|submit|confirm)\b|"
+    r"구매|결제|주문|송금|이체|구독|탈퇴|삭제|초기화|로그아웃|로그인|회원가입|"
+    r"비밀번호 변경|계정 변경|전송|발송|제출|확정",
+    re.IGNORECASE,
+)
+
+
+def dangerous_action(label):
+    label = re.sub(r"([a-z])([A-Z])", r"\1 \2", label).replace("_", " ")
+    if SEARCH_CLEAR_PATTERN.search(label) or re.search(r"로그인\s*없이|continue as guest|skip sign.?in", label, re.I):
+        return False
+    return bool(DANGEROUS_ACTION.search(label))
+
+
+def dangerous_node(attrs):
+    label = node_label(attrs)
+    if SEARCH_CLEAR_PATTERN.search(label) or re.search(r"로그인\s*없이|continue as guest|skip sign.?in", label, re.I):
+        return False
+    return dangerous_action(label) or dangerous_action(attrs.get("resource-id", "").split("/")[-1])
+
+
+def node_label(attrs):
+    return " ".join(attrs.get(key, "") for key in ("text", "content-desc", "hint"))
+
+
+def bounds_for_node(attrs):
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", attrs.get("bounds", ""))
+    return tuple(map(int, match.groups())) if match else None
+
+
 EMPTY_RESULT_PATTERN = re.compile(
     r"(?:검색\s*)?결과(?:가|는)?\s*(?:없|0\b)|일치하는\s+.*없|찾을\s+수\s+없|"
     r"no\s+results?|nothing\s+found|0\s*(?:results?|items?|개|건)",
@@ -190,6 +224,7 @@ class Screen:
     signature: str
     texts: tuple[str, ...] = ()
     selected_labels: tuple[str, ...] = ()
+    loading: bool = False
 
 
 @dataclass(frozen=True)
@@ -234,6 +269,7 @@ class Config:
     build_label: str = ""
     goal: str = ""
     project: str = ""
+    mask_regions: tuple[tuple[int, int, int, int], ...] = ()
 
     @classmethod
     def parse(cls, raw: dict) -> Config:
@@ -245,6 +281,8 @@ class Config:
         build_label = raw.get("build_label", "")
         goal = raw.get("goal", "")
         project = raw.get("project", "")
+        masks = normalized_regions(raw.get("mask_regions", []))
+        # Legacy saved configurations may contain privacy_mode. All captures now use automatic masking.
         if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
             raise ValueError("Android 에뮬레이터를 선택하세요.")
         if not isinstance(package, str) or not PACKAGE.fullmatch(package):
@@ -267,7 +305,7 @@ class Config:
             raise ValueError("탐색 횟수는 1~100 사이여야 합니다.")
         if mode == "gemini" and not os.getenv("GEMINI_API_KEY"):
             raise ValueError("서버의 GEMINI_API_KEY 환경 변수가 필요합니다.")
-        return cls(serial, package, mode, persona, steps, scenario, profile, quality, build_label, goal.strip(), project.strip())
+        return cls(serial, package, mode, persona, steps, scenario, profile, quality, build_label, goal.strip(), project.strip(), masks)
 
 
 def checkpoints_for(config):
@@ -276,7 +314,7 @@ def checkpoints_for(config):
     return {f"goal_{index}": line.strip() for index, line in enumerate(config.goal.splitlines(), 1) if line.strip()}
 
 
-def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
+def parse_screen(png: bytes, xml: bytes, package: str, mask_regions=(), *, scan_pixels=False) -> Screen:
     if png[:8] != b"\x89PNG\r\n\x1a\n" or len(png) < 24:
         raise RuntimeError("화면 캡처가 올바르지 않습니다.")
     width, height = struct.unpack(">II", png[16:24])
@@ -291,10 +329,41 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
     )
     texts = []
     selected_labels = []
-    regions = []
+    loading = False
+    manual_regions = pixel_regions(normalized_regions(mask_regions), width, height)
+    regions = list(manual_regions)
+    blocked = []
+    for node in root.iter("node"):
+        attrs = node.attrib
+        bounds = bounds_for_node(attrs)
+        if attrs.get("package") == package and dangerous_node(attrs):
+            if bounds:
+                blocked.append(bounds)
+        elif attrs.get("package") != package and node_label(attrs):
+            regions.append(bounds)
+    if scan_pixels:
+        recognized = text_regions(png, width, height)
+        if recognized is None:
+            regions.append(None)
+        else:
+            for text, bounds in recognized:
+                if redact_text(text) != text or PRIVATE_FIELD.search(text):
+                    regions.append(bounds)
+                if dangerous_action(text):
+                    blocked.append(bounds)
     for node in root.iter("node"):
         attrs = node.attrib
         if attrs.get("package") != package:
+            continue
+        status_text = (attrs.get("text") or attrs.get("content-desc") or "").strip()
+        if ("ProgressBar" in attrs.get("class", "") or re.fullmatch(
+                r"(?:로딩(?:\s*중)?|불러오는\s*중|잠시\s*기다려\s*주세요|loading|please wait)[.!…\s]*",
+                status_text, re.I)):
+            loading = True
+        bounds_match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", attrs.get("bounds", ""))
+        node_bounds = tuple(map(int, bounds_match.groups())) if bounds_match else None
+        if overlaps_region(node_bounds, manual_regions):
+            fingerprints.append(("[가림]", attrs.get("bounds"), "masked"))
             continue
         editable = "EditText" in attrs.get("class", "")
         search_description = " ".join(attrs.get(key, "") for key in ("hint", "text", "content-desc", "resource-id"))
@@ -303,7 +372,8 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
             or (bool(attrs.get("text")) and attrs.get("text") in SEARCH_INPUTS)
             or (search_context and bool(attrs.get("text")) and any(
                 term.startswith(attrs["text"]) for term in SEARCH_INPUTS if term)))
-        private = attrs.get("password") == "true" or (editable and not search)
+        private = (attrs.get("password") == "true" or (editable and not search)
+                   or bool(PRIVATE_FIELD.search(search_description) and not search))
         sensitive = private or any(redact_text(attrs.get(key, "")) != attrs.get(key, "")
                                    for key in ("text", "content-desc", "hint"))
         if sensitive:
@@ -323,7 +393,7 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
             texts.extend(redact_text(value) for value in (attrs.get("text"), attrs.get("content-desc"), attrs.get("hint")) if value)
             if attrs.get("selected") == "true" or attrs.get("checked") == "true":
                 selected_labels.append(label)
-        if private or attrs.get("enabled") != "true":
+        if sensitive or attrs.get("enabled") != "true":
             continue
         if search:
             kind = "search"
@@ -337,6 +407,10 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
             continue
         left, top, right, bottom = map(int, bounds.groups())
         x, y = (left + right) // 2, (top + bottom) // 2
+        if kind != "scroll" and (dangerous_node(attrs)
+                                 or any(dangerous_node(child.attrib) for child in node.iter("node") if child is not node)
+                                 or any(l <= x <= r and t <= y <= b for l, t, r, b in blocked)):
+            continue
         key = (kind, x, y)
         if key in seen or not (0 <= x < width and 0 <= y < height):
             continue
@@ -345,7 +419,7 @@ def parse_screen(png: bytes, xml: bytes, package: str) -> Screen:
     if not fingerprints:
         raise RuntimeError("대상 앱의 UI 요소가 없습니다. 탐색을 중단합니다.")
     signature = hashlib.sha256(json.dumps(fingerprints).encode()).hexdigest()[:16]
-    return Screen(mask_image(png, width, height, regions), width, height, elements, signature, tuple(texts), tuple(selected_labels))
+    return Screen(mask_image(png, width, height, regions), width, height, elements, signature, tuple(texts), tuple(selected_labels), loading)
 
 
 class Android:
@@ -385,21 +459,24 @@ class Android:
                     return True
         return False
 
-    def capture(self) -> Screen:
+    def capture(self, *, scan_pixels=True) -> Screen:
         path = "/sdcard/ghost-user-window.xml"
         last_error = None
         for attempt in range(3):
             try:
-                xml = self.call("exec-out", f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}", timeout=25)
+                xml = self.call("exec-out", f"rm -f {path} && uiautomator dump {path} >/dev/null && cat {path}; result=$?; rm -f {path}; exit $result", timeout=25)
                 if not xml.lstrip().startswith(b"<?xml"):
                     raise RuntimeError("UI Automator가 유효한 XML을 반환하지 않았습니다.")
                 png = self.call("exec-out", "screencap", "-p")
-                return parse_screen(png, xml, self.config.package)
+                screen = parse_screen(png, xml, self.config.package, self.config.mask_regions, scan_pixels=scan_pixels)
+                break
             except (RuntimeError, ET.ParseError) as error:
                 last_error = error
                 if attempt < 2:
                     time.sleep(1.2 * (attempt + 1))
-        raise RuntimeError(f"UI 트리 수집 실패 (3회 재시도): {last_error}")
+        else:
+            raise RuntimeError(f"UI 트리 수집 실패 (3회 재시도): {last_error}")
+        return screen
 
     def act(self, screen: Screen, action: Action):
         if not self.foreground():
@@ -410,6 +487,8 @@ class Android:
         element = next((item for item in screen.elements if item.id == action.element), None)
         if element is None:
             raise ValueError("존재하지 않는 UI 요소입니다.")
+        if element.kind != "scroll" and dangerous_action(element.label):
+            raise ValueError("위험한 행동은 자동 실행하지 않습니다.")
         if action.kind in {"scroll", "scroll_up"} and element.kind == "scroll":
             offset = screen.height // 4
             end_y = min(screen.height - 1, element.y + offset) if action.kind == "scroll_up" else max(0, element.y - offset)
@@ -440,10 +519,12 @@ class Android:
                 self.call("shell", "input", "text", action.text)
             self.call("shell", "input", "keyevent", "66")
         elif action.kind in {"tap", "double_tap"} and element.kind == "tap":
-            for _ in range(2 if action.kind == "double_tap" else 1):
-                if not self.foreground():
-                    break
-                self.call("shell", "input", "tap", str(element.x), str(element.y))
+            self.call("shell", "input", "tap", str(element.x), str(element.y))
+            if action.kind == "double_tap" and self.foreground():
+                current = self.capture()
+                if any(item.kind == "tap" and item.label == element.label
+                       and (item.x, item.y) == (element.x, element.y) for item in current.elements):
+                    self.call("shell", "input", "tap", str(element.x), str(element.y))
         else:
             raise ValueError("UI 요소와 행동이 일치하지 않습니다.")
 
@@ -456,14 +537,78 @@ class Android:
             ):
                 fingerprint = hashlib.sha256(block.splitlines()[0].encode()).hexdigest()
                 events[fingerprint] = redact_text(block[:10000])
+        # Android activity manager emits confirmed ANRs in the events buffer.
+        try:
+            anrs = self.call("logcat", "-b", "events", "-d", "-v", "threadtime", "-s", "am_anr:I").decode(errors="replace")
+        except (RuntimeError, OSError):
+            anrs = ""
+        for line in anrs.splitlines():
+            if re.search(r"am_anr\s*:\s*\[\d+,\d+," + re.escape(self.config.package) + r"(?:,|\])", line):
+                events[hashlib.sha256(line.encode()).hexdigest()] = "ANR: " + redact_text(line)
         return events
+
+
+def report_failures(android, baseline, directory, publish, history, step, screenshot=None):
+    failures = {key: value for key, value in android.crashes().items() if key not in baseline}
+    if not failures:
+        return []
+    evidence = "\n".join(failures.values())
+    (directory / "crash.log").write_text(evidence)
+    findings = []
+    for category, title, message, entries in (
+        ("crash", "Android 앱 충돌", "새로운 FATAL EXCEPTION이 확인되었습니다.",
+         [value for value in failures.values() if not value.startswith("ANR: ")]),
+        ("anr", "Android 앱 응답 없음 (ANR)", "Android Activity Manager가 대상 앱의 ANR을 기록했습니다.",
+         [value for value in failures.values() if value.startswith("ANR: ")]),
+    ):
+        if not entries:
+            continue
+        finding = {"type": "finding", "category": category, "status": "confirmed",
+                   "title": title, "message": message,
+                   "signature": crash_signature("\n".join(entries)) if category == "crash" else "",
+                   "step": step, "screenshot": screenshot, "log": "crash.log",
+                   "reproduction": list(history)}
+        publish(finding)
+        findings.append(finding)
+    return findings
+
+
+LOADING_DELAY_SECONDS = 5
+LOADING_TIMEOUT_SECONDS = 15
+
+
+def settle_loading(android, screen, stop, started=None):
+    """Wait only after an observed loading indicator; never count AI decision time."""
+    if not screen.loading:
+        return screen, 0
+    safe_screen = screen
+    started = time.monotonic() if started is None else started
+    while screen.loading and not stop.is_set() and time.monotonic() - started < LOADING_TIMEOUT_SECONDS:
+        if stop.wait(1):
+            break
+        screen = android.capture(scan_pixels=False)
+    wait_ms = round((time.monotonic() - started) * 1000)
+    if stop.is_set():
+        return safe_screen, 0
+    return android.capture(), wait_ms
+
+
+def loading_finding(screen, wait_ms, history, screenshot):
+    if wait_ms < LOADING_DELAY_SECONDS * 1000:
+        return None
+    title = "로딩 지속 의심" if screen.loading else "화면 응답 지연 의심"
+    return {"type": "finding", "category": "performance", "status": "suspected",
+            "title": title, "message": f"로딩 상태 관찰 후 {wait_ms / 1000:.1f}초 경과",
+            "actual": f"로딩 상태 관찰 후 {wait_ms / 1000:.1f}초 경과",
+            "duration_ms": wait_ms, "step": len(history), "screenshot": screenshot,
+            "reproduction": list(history)}
 
 
 def permitted_actions(screen: Screen, persona: str, scenario: str = "general") -> list[Action]:
     actions = [
         Action("double_tap" if persona == "impatient" and item.kind == "tap" else item.kind,
                item.id, item.label)
-        for item in screen.elements if item.kind != "search"
+        for item in screen.elements if item.kind != "search" and (item.kind == "scroll" or not dangerous_action(item.label))
     ]
     probes = SCENARIOS.get(scenario, SCENARIOS["general"]).search_probes
     actions.extend(Action("search", item.id, item.label, text=term)
@@ -612,6 +757,8 @@ def compact_image(png: bytes, longest: int = 1600) -> bytes:
 def choose_gemini(screen: Screen, config: Config, attempted: set[tuple], history: list[dict],
                   previous: Screen | None = None, audit_only: bool = False,
                   stop: Event | None = None, reference_findings: list[dict] | None = None) -> Decision:
+    if stop is not None and stop.is_set():
+        return Decision(Action("stop", reason="탐색 중지"), "탐색 중지")
     choices = [] if audit_only else [
         action for action in permitted_actions(screen, config.persona, config.scenario)
         if action_key(screen, action) not in attempted
@@ -695,6 +842,8 @@ def choose_gemini(screen: Screen, config: Config, attempted: set[tuple], history
             "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
     )
     for attempt in range(3):
+        if stop is not None and stop.is_set():
+            return Decision(Action("stop", reason="탐색 중지"), "탐색 중지")
         try:
             if getattr(sys, "frozen", False):
                 import certifi
@@ -782,22 +931,39 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
     completed_checks = set()
     action_started = None
     # The extra iteration reviews the final action's resulting screen without acting.
-    iterations = config.max_steps + (1 if config.mode == "gemini" else 0)
+    iterations = config.max_steps + 1
     for number in range(1, iterations + 1):
         if stop.is_set():
             break
         if not android.foreground():
-            publish({"type": "notice", "message": "대상 앱을 벗어나 탐색을 종료합니다."})
+            if not report_failures(android, baseline, directory, publish, history, number - 1, previous_filename):
+                publish({"type": "notice", "message": "대상 앱을 벗어나 탐색을 종료합니다."})
             break
         capture_started = time.monotonic()
-        screen = android.capture()
+        try:
+            screen = android.capture()
+            screen, loading_ms = settle_loading(android, screen, stop)
+        except RuntimeError:
+            if report_failures(android, baseline, directory, publish, history, number - 1, previous_filename):
+                break
+            raise
         screen, input_verified = verify_search_input(android, screen, history, config, stop, publish, directory, number)
+        if stop.is_set():
+            break
         capture_ms = round((time.monotonic() - capture_started) * 1000)
         visible_ms = round((time.monotonic() - (action_started or launch_started)) * 1000)
         screens.add(screen.signature)
         audit_only = number > config.max_steps
         screenshot = f"step-{number:03}.png"
         (directory / screenshot).write_bytes(screen.png)
+        if loading_ms:
+            if report_failures(android, baseline, directory, publish, history, number - 1, screenshot):
+                break
+            finding = loading_finding(screen, loading_ms, history, screenshot)
+            if finding:
+                publish(finding)
+            if screen.loading:
+                break
         if config.mode == "gemini":
             decision_started = time.monotonic()
             decision = choose_gemini(screen, config, attempted, history, previous, audit_only, stop)
@@ -841,6 +1007,8 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
         else:
             action = choose_local(screen, config.persona, attempted)
         if stop.is_set() or audit_only or action.kind == "stop":
+            if not stop.is_set():
+                report_failures(android, baseline, directory, publish, history, number - 1, screenshot)
             break
         target = next((item for item in screen.elements if item.id == action.element), None)
         event = {"type": "step", "number": number, "screenshot": screenshot,
@@ -855,13 +1023,5 @@ def explore(config: Config, directory: Path, stop: Event, publish: Callable[[dic
         android.act(screen, action)
         previous, previous_filename = screen, screenshot
         stop.wait(0.65 if config.quality == "fast" else 1.5)
-        new_crashes = {key: value for key, value in android.crashes().items() if key not in baseline}
-        if new_crashes:
-            evidence = "\n".join(new_crashes.values())
-            (directory / "crash.log").write_text(evidence)
-            publish({"type": "finding", "category": "crash", "status": "confirmed",
-                     "title": "Android 앱 충돌",
-                     "message": "대상 패키지의 새로운 FATAL EXCEPTION이 확인되었습니다.",
-                     "step": number, "screenshot": screenshot, "log": "crash.log",
-                     "reproduction": list(history)})
+        if report_failures(android, baseline, directory, publish, history, number, screenshot):
             break

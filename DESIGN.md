@@ -146,6 +146,8 @@ Flutter Material 3의 텍스트 스타일과 번들에 포함된 `Noto Sans KR` 
 
 기기 연결·APK 설치(`showDeviceSetupDialog`)와 Gemini API 키 관리·연결 테스트(`showGeminiDialog`)는 외부 브라우저 새 탭이 아니라 대시보드 내부 다이얼로그로 제공한다. 기기·Gemini 키·테스트 이력이 모두 비어 있는 첫 실행 시에는 `기기·앱 설정` 모달을 자동으로 연다.
 
+Gemini 미리보기는 실제 앱 화면의 비율을 유지하며, 가림 영역은 기존 `#35383E` 색상으로 표시한다. 미리보기에서 결정한 고정 가림 영역은 탐색 중 모든 캡처에 자동 적용한다. 회귀 비교 요약은 상단 지표 아래에 기준 빌드, 신규·지속·미관찰 결함, 재현 확인 및 체크포인트 변화와 비교 조건 경고를 표시한다.
+
 같은 기능을 제공하는 HTML 페이지(`/setup.html`, `/gemini`)는 보조 경로다. Flutter와 같은 팔레트·헤더(`52px`, `surface`, 브랜드 마크)·다크 모드를 `settings.css`와 `theme.js`로 공유하며, 테마 설정은 Flutter와 같은 `localStorage` 키(`ghost_user_theme_mode`)를 읽고 쓴다. 조작 대상은 HTML에서도 최소 `44px` 높이를 사용한다.
 
 ### 설정 패널
