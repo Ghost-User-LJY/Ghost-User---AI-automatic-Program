@@ -29,6 +29,8 @@ from .reports import aggregate_findings, compare_reports, html_report, issue_dra
 from .product import available_avds, export_run, import_run, inspect_apk, package_installed, start_avd, suggest_goals, test_gemini
 
 ROOT = Path(__file__).resolve().parent.parent
+BUILD_ID_FILE = ROOT / "ghost-user-build-id.txt"
+BUILD_ID = BUILD_ID_FILE.read_text(encoding="utf-8").strip() if BUILD_ID_FILE.is_file() else None
 DATA = (Path(os.environ.get("GHOST_USER_DATA_DIR", Path.home() / "Library/Application Support/Ghost User"))
         if getattr(sys, "frozen", False) else ROOT)
 RUNS = DATA / "runs"
@@ -331,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
                 except RuntimeError:
                     adb_available = False
                 with SESSION.lock:
-                    return self.json({"service": "ghost-user", "active_runs": len(SESSION.active),
+                    return self.json({"service": "ghost-user", "build_id": BUILD_ID, "active_runs": len(SESSION.active),
                                       "adb_available": adb_available})
             if path == "/api/status":
                 return self.json(SESSION.snapshot())

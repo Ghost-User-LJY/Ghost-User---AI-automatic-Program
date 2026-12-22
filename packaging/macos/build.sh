@@ -32,6 +32,8 @@ release_dir="$dist_dir/release-${arch}"
 mkdir -p "$root/.build" "$dist_dir"
 work_dir="$(mktemp -d "$root/.build/macos.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
+build_id="$(uuidgen)"
+printf '%s\n' "$build_id" > "$work_dir/ghost-user-build-id.txt"
 image_root="$work_dir/image"
 app="$image_root/Ghost User.app"
 resources="$app/Contents/Resources"
@@ -53,12 +55,14 @@ PYINSTALLER_CONFIG_DIR="$work_dir/cache" "$build_python" -m PyInstaller \
   --add-binary "$work_dir/privacy-ocr:." \
   --add-data "$root/dashboard/build/web:dashboard/build/web" \
   --add-data "$root/ghost_user/gemini_setup.html:ghost_user" \
+  --add-data "$work_dir/ghost-user-build-id.txt:." \
   --distpath "$work_dir/dist" --workpath "$work_dir/pyinstaller" --specpath "$work_dir" \
   "$root/packaging/macos/server_entry.py"
 
 mkdir -p "$app/Contents/MacOS" "$resources/engine"
 ditto "$work_dir/dist/ghost-user-server" "$resources/engine/ghost-user-server"
 cp "$root/packaging/macos/Info.plist" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :GhostUserBuildID string $build_id" "$app/Contents/Info.plist"
 cp "$root/packaging/macos/GhostUser.icns" "$resources/GhostUser.icns"
 cp "$root/LICENSE" "$resources/LICENSE"
 swiftc "$root/packaging/macos/launcher.swift" -framework AppKit -framework WebKit \

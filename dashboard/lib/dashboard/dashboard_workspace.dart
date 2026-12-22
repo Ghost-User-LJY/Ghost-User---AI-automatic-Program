@@ -172,6 +172,67 @@ mixin _DashboardWorkspace on _DashboardCore {
     return null;
   }
 
+  Widget _eventFilterButton(GhostPalette p) {
+    return PopupMenuButton<String>(
+      tooltip: '기록 필터',
+      initialValue: _eventFilter,
+      onSelected: (value) => setState(() => _eventFilter = value),
+      itemBuilder: (context) => [
+        for (final option in _eventFilters.entries)
+          PopupMenuItem(
+            value: option.key,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  child: option.key == _eventFilter
+                      ? const Icon(Icons.check, size: 16)
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                Text(option.value),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: p.screenSurface,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: p.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.filter_list, size: 16, color: p.muted),
+            const SizedBox(width: 6),
+            Text(
+              '필터',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: p.muted,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _eventFilters[_eventFilter] ?? '전체',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.ink,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.expand_more, size: 18, color: p.muted),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget workspace() {
     final p = GhostPalette.of(context);
@@ -817,67 +878,7 @@ mixin _DashboardWorkspace on _DashboardCore {
             ),
             const Divider(height: 24),
           ],
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PopupMenuButton<String>(
-              tooltip: '기록 필터',
-              initialValue: _eventFilter,
-              onSelected: (value) => setState(() => _eventFilter = value),
-              itemBuilder: (context) => [
-                for (final option in _eventFilters.entries)
-                  PopupMenuItem(
-                    value: option.key,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          child: option.key == _eventFilter
-                              ? const Icon(Icons.check, size: 16)
-                              : null,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(option.value),
-                      ],
-                    ),
-                  ),
-              ],
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 44),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: p.screenSurface,
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: p.line),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.filter_list, size: 16, color: p.muted),
-                    const SizedBox(width: 6),
-                    Text(
-                      '필터',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.muted,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _eventFilters[_eventFilter] ?? '전체',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(Icons.expand_more, size: 18, color: p.muted),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          Align(alignment: Alignment.centerLeft, child: _eventFilterButton(p)),
           const SizedBox(height: 8),
           Expanded(
             child: ListView(

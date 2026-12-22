@@ -312,7 +312,10 @@ a{color:inherit;text-decoration:none}
 section{margin-top:24px}
 section.findings,section.env{break-before:page}
 .sec-head{break-after:avoid}
-.tl-item,.kpi,tr,.reg-counts,.kpis,.f-head,.finding h3,.facts,.facts>div,ol.repro,.tl-outcome,.overview,.split,.coverage{break-inside:avoid}
+.tl-item,.kpi,tr,.reg-counts,.kpis,.f-head,.finding h3,.facts,.facts>div,ol.repro,.tl-outcome,.coverage{break-inside:avoid}
+.overview,.split{display:block}
+.overview .ov-block+.ov-block,.split .coverage{margin-top:16px}
+thead{display:table-header-group}
 .finding{break-inside:avoid;padding:12px 14px;border-left-width:2px;margin-bottom:12px}
 .f-head,.finding h3{break-after:avoid}
 .finding h3{margin-bottom:9px}
@@ -476,10 +479,10 @@ def _image_uri(directory, filename, max_width, cache):
 def _shot(uri, alt, *, focus=None, marker=None):
     overlays = ""
     if focus:
-        overlays += (f'<span class="focus" style="left:{focus[0]:.2f}%;top:{focus[1]:.2f}%;'
+        overlays += (f'<span class="focus" aria-hidden="true" style="left:{focus[0]:.2f}%;top:{focus[1]:.2f}%;'
                      f'width:{focus[2]:.2f}%;height:{focus[3]:.2f}%"></span>')
     if marker:
-        overlays += f'<span class="marker" style="left:{marker[0]:.2f}%;top:{marker[1]:.2f}%"></span>'
+        overlays += f'<span class="marker" aria-hidden="true" style="left:{marker[0]:.2f}%;top:{marker[1]:.2f}%"></span>'
     return f'<div class="shot"><img src="{uri}" alt="{escape(alt, quote=True)}">{overlays}</div>'
 
 
@@ -507,7 +510,22 @@ def _target_marker(target, width, height):
     return (x / w * 100, y / h * 100)
 
 
-def _verdict_text(report, metrics, findings, error_event):
+def _finding_state(finding):
+    return "confirmed" if str(finding.get("status") or "confirmed") == "confirmed" else "suspected"
+
+
+def _status_badge(finding):
+    state = _finding_state(finding)
+    return (f'<span class="badge badge-{state}">'
+            f'{"확인된 결함" if state == "confirmed" else "검토할 결함"}</span>')
+
+
+def _completed_checks(event):
+    checks = event.get("completed_checks") if isinstance(event, dict) else None
+    return [check for check in checks if isinstance(check, str)] if isinstance(checks, list) else []
+
+
+def _verdict_text(report, metrics, findings):
     status = str(report.get("status") or "")
     confirmed = _count(metrics.get("confirmed"))
     suspected = max(0, len(findings) - confirmed)
@@ -558,12 +576,10 @@ def _crash_excerpt(directory, finding):
 
 
 def _finding_card(index, finding, directory, cache):
-    status = str(finding.get("status") or "confirmed")
-    confirmed = status == "confirmed"
+    state = _finding_state(finding)
     category = str(finding.get("category") or "functional")
     triage = finding.get("triage") if isinstance(finding.get("triage"), dict) else {}
-    badges = [f'<span class="badge {"badge-confirmed" if confirmed else "badge-suspected"}">'
-              f'{"확인된 결함" if confirmed else "검토할 결함"}</span>',
+    badges = [_status_badge(finding),
               f'<span class="badge badge-plain">{escape(_CATEGORY_LABELS.get(category, category or "기타"))}</span>']
     confidence = str(finding.get("confidence") or "")
     if confidence in _CONFIDENCE_LABELS:
@@ -605,12 +621,12 @@ def _finding_card(index, finding, directory, cache):
 
     log_html = _crash_excerpt(directory, finding)
     reproduction = finding.get("reproduction") if isinstance(finding.get("reproduction"), list) else []
-    repro_items = "".join(f'<li>{escape(_action_line(action))}</li>' for action in reproduction
-                          if isinstance(action, dict) and _action_line(action))
+    repro = [_action_line(action) for action in reproduction if isinstance(action, dict)]
+    repro_items = "".join(f"<li>{escape(line)}</li>" for line in repro if line)
     repro_html = f'<h4 class="sub">재현 단계</h4><ol class="repro">{repro_items}</ol>' if repro_items else ""
     when_html = f'<span class="f-when">발생 시점 · {escape(_when_step(finding.get("step")))}</span>' if _when_step(finding.get("step")) else ""
     title = _clean(finding.get("title")) or "제목 없는 결함"
-    return (f'<article class="finding {"confirmed" if confirmed else "suspected"}" id="finding-{index}">'
+    return (f'<article class="finding {state}" id="finding-{index}">'
             f'<div class="f-head"><span class="f-id">F-{index:02d}</span>{"".join(badges)}{when_html}</div>'
             f'<h3>{escape(title)}</h3>'
             f'<div class="f-body{"" if media else " no-media"}">{media}'
@@ -621,11 +637,8 @@ def _overview_html(findings, labels, first_done):
     if findings:
         rows = []
         for index, finding in enumerate(findings, 1):
-            status = str(finding.get("status") or "confirmed")
-            confirmed = status == "confirmed"
             category = str(finding.get("category") or "functional")
-            verdict_bits = [f'<span class="badge {"badge-confirmed" if confirmed else "badge-suspected"}">'
-                            f'{"확인된 결함" if confirmed else "검토할 결함"}</span>']
+            verdict_bits = [_status_badge(finding)]
             triage = finding.get("triage") if isinstance(finding.get("triage"), dict) else {}
             verdict, severity = triage.get("verdict"), triage.get("severity")
             tail = []
@@ -672,8 +685,8 @@ def _checkpoint_progress(report, reviews):
     first_done = {}
     ordered = sorted(reviews, key=lambda item: (_count(item.get("after_step")), _count(item.get("number"))))
     for review in ordered:
-        for key in review.get("completed_checks") or []:
-            if isinstance(key, str) and key not in first_done:
+        for key in _completed_checks(review):
+            if key not in first_done:
                 first_done[key] = _count(review.get("after_step"))
     labels = dict(checkpoints)
     for key in first_done:
@@ -729,8 +742,7 @@ def _timeline_html(report, findings, checkpoints, directory, cache):
     new_checks = {}
     seen = set()
     for key in sorted(reviews):
-        added = [check for check in (reviews[key].get("completed_checks") or [])
-                 if isinstance(check, str) and check not in seen]
+        added = [check for check in _completed_checks(reviews[key]) if check not in seen]
         seen.update(added)
         new_checks[key] = added
     linked = {}
@@ -759,8 +771,7 @@ def _timeline_html(report, findings, checkpoints, directory, cache):
             thumb = ""
         body = [f'<div class="tl-title"><h3>{escape(title)}</h3>']
         for index, finding in linked.get(number, []):
-            confirmed = str(finding.get("status") or "confirmed") == "confirmed"
-            body.append(f'<a class="badge {"badge-confirmed" if confirmed else "badge-suspected"}" href="#finding-{index}">F-{index:02d}</a>')
+            body.append(f'<a class="badge badge-{_finding_state(finding)}" href="#finding-{index}">F-{index:02d}</a>')
         body.append("</div>")
         if step:
             body.append(f'<p class="tl-action">{escape(_action_line(step))}</p>')
@@ -1062,7 +1073,7 @@ def html_report(report, directory=None):
                     f'<small>시도 / 발견</small></div>')
 
     error_event = next((event for event in events if isinstance(event, dict) and event.get("type") == "error"), None)
-    verdict, verdict_note = _verdict_text(report, metrics, findings, error_event)
+    verdict, verdict_note = _verdict_text(report, metrics, findings)
     verdict_html = f'<p class="verdict">{escape(verdict)}</p>'
     if verdict_note:
         verdict_html += f'<p class="verdict-note">{escape(verdict_note)}</p>'
@@ -1075,7 +1086,8 @@ def html_report(report, directory=None):
         version = f"v{version}"
     scenario = _SCENARIO_LABELS.get(str(config.get("scenario") or ""), _clean(config.get("scenario")))
     subtitle = " · ".join(dict.fromkeys(part for part in (scenario, version, build_label) if part))
-    stamp_when = _when(report.get("finished_at") or report.get("started_at")) if (report.get("finished_at") or report.get("started_at")) else "기록 시각 없음"
+    stamp_at = report.get("finished_at") or report.get("started_at")
+    stamp_when = _when(stamp_at) if stamp_at else "기록 시각 없음"
     masthead = ('<header class="masthead"><div class="brand-row">'
                 f'<div class="brand">{_GHOST_MARK}<span>GHOST USER</span></div>'
                 '<div class="doc-kind">TEST REPORT · 자동 QA 테스트 보고서</div></div>'

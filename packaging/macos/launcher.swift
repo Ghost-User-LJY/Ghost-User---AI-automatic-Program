@@ -3,14 +3,16 @@ import Darwin
 import Foundation
 import WebKit
 
-final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate {
+final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     private var port = 8765
+    private var buildID: String? { Bundle.main.object(forInfoDictionaryKey: "GhostUserBuildID") as? String }
     private var dashboard: URL { URL(string: "http://127.0.0.1:\(port)/")! }
     private var health: URL { dashboard.appendingPathComponent("api/health") }
 
     private var window: NSWindow!
     private var splashView: NSView!
     private var webView: WKWebView!
+    private var dashboardLoadID: UUID?
     private var statusItem: NSStatusItem!
     private var statusMenuItem: NSMenuItem!
 
@@ -164,6 +166,17 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
 
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        config.userContentController.add(self, name: "dashboardReady")
+        config.userContentController.addUserScript(WKUserScript(
+            source: """
+            window.ghostUserNativeDashboard = true;
+            window.addEventListener('flutter-first-frame', () => {
+                window.webkit.messageHandlers.dashboardReady.postMessage(true);
+            }, { once: true });
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.uiDelegate = self
@@ -194,6 +207,8 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
 
     private func makeSplashView() -> NSView {
         let container = NSView()
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         let card = NSStackView()
         card.orientation = .vertical
         card.alignment = .leading
@@ -290,6 +305,11 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
         probe(port: port, completion)
     }
 
+    private func isCompatibleServer(_ result: [String: Any]?) -> Bool {
+        guard let buildID = buildID, !buildID.isEmpty else { return false }
+        return result?["service"] as? String == "ghost-user" && result?["build_id"] as? String == buildID
+    }
+
     private func findExistingServer(port candidate: Int = 8765, completion: @escaping (Int, [String: Any]?) -> Void) {
         guard candidate <= 8775 else {
             completion(8765, nil)
@@ -297,7 +317,7 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
         }
         probe(port: candidate) { [weak self] result in
             guard let self = self else { return }
-            if result?["service"] as? String == "ghost-user" {
+            if self.isCompatibleServer(result) {
                 completion(candidate, result)
             } else {
                 self.findExistingServer(port: candidate + 1, completion: completion)
@@ -307,6 +327,11 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
 
     @objc private func connect() {
         guard !connecting else { return }
+        guard let buildID = buildID, !buildID.isEmpty else {
+            failed("앱 빌드 식별자가 없습니다. 최신 DMG에서 다시 설치하세요.")
+            return
+        }
+        dashboardLoadID = nil
         connecting = true
         retryButton.isEnabled = false
         browserButton.isEnabled = false
@@ -403,7 +428,7 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
         }
         probe { [weak self] result in
             guard let self = self else { return }
-            if result?["service"] as? String == "ghost-user" {
+            if self.isCompatibleServer(result) {
                 self.ready(result)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -429,25 +454,43 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
         if openExternalOnReady {
             openExternalBrowser()
         } else {
-            webView.alphaValue = 0
-            webView.isHidden = false
-            webView.load(URLRequest(url: dashboard))
+            loadDashboard()
         }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard !splashView.isHidden else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
-            webView.animator().alphaValue = 1
-            splashView.animator().alphaValue = 0
-        } completionHandler: {
-            self.splashView.isHidden = true
-            self.splashView.alphaValue = 1
+    private func loadDashboard(reload: Bool = false) {
+        let loadID = UUID()
+        dashboardLoadID = loadID
+        splashView.isHidden = false
+        webView.isHidden = false
+        retryButton.isEnabled = false
+        setIndicator(color: .systemOrange, text: "대시보드 화면을 불러오는 중입니다.", menuText: "실행 중 · 포트 \(port)", spinning: true)
+        if reload {
+            webView.reload()
+        } else {
+            webView.load(URLRequest(url: dashboard))
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self = self, self.dashboardLoadID == loadID else { return }
+            self.dashboardLoadID = nil
+            self.webView.isHidden = true
+            self.retryButton.isEnabled = true
+            self.setIndicator(color: .systemOrange, text: "화면 초기화가 지연됩니다. 다시 연결하거나 외부 브라우저로 열어 주세요.", menuText: "대시보드 화면 초기화 지연")
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "dashboardReady", message.frameInfo.isMainFrame,
+              message.frameInfo.request.url?.host == dashboard.host,
+              dashboardLoadID != nil else { return }
+        dashboardLoadID = nil
+        retryButton.isEnabled = true
+        spinner.stopAnimation(nil)
+        splashView.isHidden = true
     }
 
     private func failed(_ message: String) {
+        dashboardLoadID = nil
         connecting = false
         retryButton.isEnabled = true
         browserButton.isEnabled = false
@@ -463,7 +506,7 @@ final class Launcher: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigatio
 
     @objc private func reloadDashboard() {
         if !webView.isHidden {
-            webView.reload()
+            loadDashboard(reload: true)
         } else {
             connect()
         }

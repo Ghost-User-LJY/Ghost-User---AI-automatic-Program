@@ -8,6 +8,15 @@ from unittest.mock import Mock, patch
 from ghost_user.server import Handler, Session, SESSION
 
 
+class HealthTests(unittest.TestCase):
+    def test_health_exposes_packaged_build_id(self):
+        handler = Mock()
+        handler.path = "/api/health"
+        with patch("ghost_user.server.BUILD_ID", "test-build"), patch("ghost_user.server.adb_path"):
+            Handler.do_GET(handler)
+        self.assertEqual(handler.json.call_args.args[0]["build_id"], "test-build")
+
+
 class GeminiSetupTests(unittest.TestCase):
     def submit(self, key):
         payload = json.dumps({"key": key, "model": "gemini-3.5-flash-lite"}).encode()

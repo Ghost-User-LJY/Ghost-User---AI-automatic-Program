@@ -120,7 +120,7 @@ class HtmlReportTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertIn("data:image/", html)
-        self.assertIn('class="focus" style="left:10.00%;top:20.00%;width:40.00%;height:40.00%"', html)
+        self.assertIn('class="focus" aria-hidden="true" style="left:10.00%;top:20.00%;width:40.00%;height:40.00%"', html)
         self.assertIn("이전 화면", html)
         self.assertIn('id="finding-1"', html)
         self.assertIn("로그 발췌 · crash.log", html)
