@@ -14,7 +14,7 @@ for tool in flutter swiftc codesign ditto hdiutil shasum; do
     exit 1
   fi
 done
-if ! "$build_python" -c 'import sys, PyInstaller, certifi, PIL; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
+if ! "$build_python" -c 'import sys, PyInstaller, certifi, PIL, dmgbuild; assert sys.version_info >= (3, 10)' >/dev/null 2>&1; then
   echo "Python 3.10 이상과 requirements-build.txt의 패키지가 필요합니다." >&2
   exit 1
 fi
@@ -74,7 +74,8 @@ codesign --verify --deep --strict "$app"
 staging="$work_dir/release"
 mkdir -p "$staging"
 dmg="$staging/$dmg_name"
-hdiutil create -volname "Ghost User" -srcfolder "$image_root" -format UDZO "$dmg"
+"$build_python" -m dmgbuild -s "$root/packaging/macos/dmg_settings.py" \
+  -D "app=$app" -D "background=$work_dir/dmg-background.png" "Ghost User" "$dmg"
 ditto "$app" "$staging/Ghost User.app"
 (
   cd "$staging"

@@ -2,7 +2,7 @@
 
 ## 설치
 
-1. `Ghost-User-1.0.0-macos-arm64.dmg`처럼 버전이 포함된 DMG를 열고 `Ghost User.app`을 응용 프로그램 폴더로 복사합니다.
+1. `Ghost-User-1.0.0-macos-arm64.dmg`처럼 버전이 포함된 DMG를 열고 `Ghost User.app`을 `Applications` 바로가기(응용 프로그램 폴더)로 드래그하여 복사합니다.
 2. 앱을 실행하면 전용 Ghost User 창에서 대시보드가 열립니다. 연결할 수 있는 기존 Ghost User 서버가 있으면 그 서버에 연결하고, 없으면 내장 서버를 시작합니다. 대시보드는 메뉴의 `외부 브라우저로 열기`로 기본 브라우저에서도 열 수 있습니다.
 3. Android Studio의 SDK Manager에서 **Android SDK Platform-Tools**와 **Android Emulator**를 설치하고, Device Manager에서 테스트용 AVD를 만듭니다.
 4. `새 테스트` 화면의 `가상 기기 실행`에서 AVD를 선택하면 사용 가능한 빈 포트로 에뮬레이터가 시작됩니다. 부팅 완료까지 `부팅 완료를 기다리는 중…` 상태가 표시되고, 완료 후 기기 목록이 자동으로 새로고침되어 새 에뮬레이터가 선택됩니다. 부팅에 실패하거나 시간이 초과되면 오류와 다시 시도 안내가 표시됩니다.
